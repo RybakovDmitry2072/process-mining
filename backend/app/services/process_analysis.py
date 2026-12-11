@@ -1,8 +1,8 @@
 import hashlib
 import json
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from statistics import median
 from zoneinfo import ZoneInfo
@@ -23,6 +23,18 @@ class CaseTrace:
 
 
 CaseCheck = Callable[[CaseTrace], bool]
+Transition = tuple[str, str]
+
+
+@dataclass
+class AnalysisStats:
+    case_count: int = 0
+    event_count: int = 0
+    node_events: Counter[str] = field(default_factory=Counter)
+    node_cases: Counter[str] = field(default_factory=Counter)
+    edge_intervals: dict[Transition, list[float]] = field(default_factory=dict)
+    edge_cases: Counter[Transition] = field(default_factory=Counter)
+    variant_durations: dict[tuple[str, ...], list[float]] = field(default_factory=dict)
 
 
 def build_case_checks(
@@ -68,64 +80,63 @@ def build_case_checks(
     return checks
 
 
-def build_analysis(
+def event_order_key(event: Event) -> tuple[datetime, bool, int, int]:
+    return (
+        event.occurred_at,
+        event.sort_order is None,
+        event.sort_order if event.sort_order is not None else 0,
+        event.source_row,
+    )
+
+
+def iter_filtered_cases(
     events: Sequence[Event],
     *,
     filters: AnalysisFilters,
     journal_timezone: ZoneInfo,
-) -> dict:
+) -> Iterator[tuple[CaseTrace, list[Event]]]:
     events_by_case = defaultdict(list)
     for event in events:
         events_by_case[event.case_ref].append(event)
 
-    node_events = Counter()
-    node_cases = Counter()
-    edge_intervals = defaultdict(list)
-    edge_cases = Counter()
-    variant_durations = defaultdict(list)
-
-    case_count = 0
-    event_count = 0
     checks = build_case_checks(filters, journal_timezone)
-
     for case_events in events_by_case.values():
-        case_events.sort(
-            key=lambda event: (
-                event.occurred_at,
-                event.sort_order is None,
-                event.sort_order if event.sort_order is not None else 0,
-                event.source_row,
-            )
-        )
-
+        case_events.sort(key=event_order_key)
         activities = tuple(event.activity for event in case_events)
         trace = CaseTrace(activities, case_events[0].occurred_at)
-        if not all(check(trace) for check in checks):
-            continue
+        if all(check(trace) for check in checks):
+            yield trace, case_events
 
-        case_count += 1
-        event_count += len(case_events)
 
-        node_events.update(activities)
-        node_cases.update(set(activities))
+def collect_analysis_stats(
+    cases: Iterable[tuple[CaseTrace, list[Event]]],
+) -> AnalysisStats:
+    stats = AnalysisStats()
+    for trace, case_events in cases:
+        stats.case_count += 1
+        stats.event_count += len(case_events)
+        stats.node_events.update(trace.activities)
+        stats.node_cases.update(set(trace.activities))
 
-        last_time = case_events[-1].occurred_at
-        variant_durations[activities].append(
-            (last_time - trace.first_event_at).total_seconds()
-        )
+        duration = (case_events[-1].occurred_at - trace.first_event_at).total_seconds()
+        stats.variant_durations.setdefault(trace.activities, []).append(duration)
 
         case_edges = set()
         for previous, current in zip(case_events, case_events[1:], strict=False):
             edge = (previous.activity, current.activity)
             interval = (current.occurred_at - previous.occurred_at).total_seconds()
-            edge_intervals[edge].append(interval)
+            stats.edge_intervals.setdefault(edge, []).append(interval)
             case_edges.add(edge)
 
-        edge_cases.update(case_edges)
+        stats.edge_cases.update(case_edges)
 
+    return stats
+
+
+def build_graph(stats: AnalysisStats) -> dict:
     visible_activities = sorted(
-        node_events,
-        key=lambda activity: (-node_events[activity], activity),
+        stats.node_events,
+        key=lambda activity: (-stats.node_events[activity], activity),
     )[:40]
     visible_ids = {
         activity: stable_id("a", (activity,)) for activity in visible_activities
@@ -135,8 +146,8 @@ def build_analysis(
         {
             "id": visible_ids[activity],
             "label": activity,
-            "event_count": node_events[activity],
-            "case_count": node_cases[activity],
+            "event_count": stats.node_events[activity],
+            "case_count": stats.node_cases[activity],
         }
         for activity in visible_activities
     ]
@@ -144,46 +155,61 @@ def build_analysis(
     visible_edges = sorted(
         (
             (source, target)
-            for source, target in edge_intervals
+            for source, target in stats.edge_intervals
             if source in visible_ids and target in visible_ids
         ),
-        key=lambda edge: (-len(edge_intervals[edge]), edge),
+        key=lambda edge: (-len(stats.edge_intervals[edge]), edge),
     )[:80]
 
     edges = [
         {
             "source": visible_ids[source],
             "target": visible_ids[target],
-            "occurrence_count": len(edge_intervals[(source, target)]),
-            "case_count": edge_cases[(source, target)],
-            "median_interval_seconds": median(edge_intervals[(source, target)]),
+            "occurrence_count": len(stats.edge_intervals[(source, target)]),
+            "case_count": stats.edge_cases[(source, target)],
+            "median_interval_seconds": median(stats.edge_intervals[(source, target)]),
         }
         for source, target in visible_edges
     ]
+    return {
+        "total_node_count": len(stats.node_events),
+        "total_edge_count": len(stats.edge_intervals),
+        "nodes": nodes,
+        "edges": edges,
+    }
 
+
+def build_variants(stats: AnalysisStats) -> list[dict]:
     variants = [
         {
             "variant_id": stable_id("v", activities),
             "activities": list(activities),
             "case_count": len(durations),
-            "case_share": len(durations) / case_count,
+            "case_share": len(durations) / stats.case_count,
             "median_observed_duration_seconds": median(durations),
         }
-        for activities, durations in variant_durations.items()
+        for activities, durations in stats.variant_durations.items()
     ]
     variants.sort(key=lambda variant: (-variant["case_count"], variant["variant_id"]))
+    return variants
 
+
+def build_analysis(
+    events: Sequence[Event],
+    *,
+    filters: AnalysisFilters,
+    journal_timezone: ZoneInfo,
+) -> dict:
+    cases = iter_filtered_cases(
+        events, filters=filters, journal_timezone=journal_timezone
+    )
+    stats = collect_analysis_stats(cases)
     return {
         "summary": {
-            "event_count": event_count,
-            "case_count": case_count,
-            "variant_count": len(variants),
+            "event_count": stats.event_count,
+            "case_count": stats.case_count,
+            "variant_count": len(stats.variant_durations),
         },
-        "graph": {
-            "total_node_count": len(node_events),
-            "total_edge_count": len(edge_intervals),
-            "nodes": nodes,
-            "edges": edges,
-        },
-        "variants": variants,
+        "graph": build_graph(stats),
+        "variants": build_variants(stats),
     }

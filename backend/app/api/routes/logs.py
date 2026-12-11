@@ -7,17 +7,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from sqlalchemy import func
-from sqlmodel import select
+from sqlmodel import Session, select
 
 from app.api.deps import CurrentUser, SessionDep
 from app.api.schemas.logs import (
     AnalysisFilters,
     AnalysisRequest,
+    CaseSearchRequest,
+    CaseSearchResponse,
+    CaseTimelineResponse,
     LogListItem,
     LogListResponse,
 )
 from app.models import Case, Event, EventLog, ImportDraft
 from app.services.process_analysis import build_analysis
+from app.services.process_cases import load_case_timeline, search_log_cases
 
 
 class LogsRoute(APIRoute):
@@ -43,6 +47,21 @@ class LogsRoute(APIRoute):
 
 
 router = APIRouter(prefix="/logs", tags=["logs"], route_class=LogsRoute)
+
+
+def get_owned_log(session: Session, log_id: UUID, owner_id: UUID) -> EventLog | None:
+    return session.exec(
+        select(EventLog)
+        .join(ImportDraft)
+        .where(EventLog.id == log_id, ImportDraft.owner_id == owner_id)
+    ).first()
+
+
+def not_found(message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={"code": "not_found", "message": message},
+    )
 
 
 @router.get("", response_model=LogListResponse)
@@ -118,20 +137,9 @@ def analyze_log(
     current_user: CurrentUser,
     body: AnalysisRequest | None = None,
 ) -> dict | JSONResponse:
-    log = session.exec(
-        select(EventLog)
-        .join(ImportDraft)
-        .where(
-            EventLog.id == log_id,
-            ImportDraft.owner_id == current_user.id,
-        )
-    ).first()
-
+    log = get_owned_log(session, log_id, current_user.id)
     if log is None:
-        return JSONResponse(
-            status_code=404,
-            content={"code": "not_found", "message": "Журнал не найден."},
-        )
+        return not_found("Журнал не найден.")
 
     events = session.exec(select(Event).join(Case).where(Case.log_id == log_id)).all()
 
@@ -142,3 +150,39 @@ def analyze_log(
         filters=filters,
         journal_timezone=ZoneInfo(log.settings["timezone"]),
     )
+
+
+@router.post("/{log_id}/cases/search", response_model=CaseSearchResponse)
+def search_cases(
+    log_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+    body: CaseSearchRequest | None = None,
+) -> CaseSearchResponse | JSONResponse:
+    log = get_owned_log(session, log_id, current_user.id)
+    if log is None:
+        return not_found("Журнал не найден.")
+
+    return search_log_cases(session, log, body or CaseSearchRequest())
+
+
+@router.get(
+    "/{log_id}/case",
+    response_model=CaseTimelineResponse,
+    response_model_exclude_none=True,
+)
+def get_case_timeline(
+    log_id: UUID,
+    case_id: Annotated[str, Query(pattern=r"\S")],
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> CaseTimelineResponse | JSONResponse:
+    log = get_owned_log(session, log_id, current_user.id)
+    if log is None:
+        return not_found("Журнал не найден.")
+
+    timeline = load_case_timeline(session, log.id, case_id)
+    if timeline is None:
+        return not_found("Экземпляр процесса не найден.")
+
+    return timeline

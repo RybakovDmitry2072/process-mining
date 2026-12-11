@@ -203,7 +203,7 @@ def upload_csv(client, headers, content):
 
 
 @pytest.fixture
-def analysis_url(api, auth):
+def log_url(api, auth):
     client, _ = api
     headers, _ = auth
     content = (
@@ -225,7 +225,108 @@ def analysis_url(api, auth):
         },
     )
     assert committed.status_code == 201, committed.text
-    return f"{API}/logs/{committed.json()['log_id']}/analysis"
+    return f"{API}/logs/{committed.json()['log_id']}"
+
+
+@pytest.fixture
+def analysis_url(log_url):
+    return f"{log_url}/analysis"
+
+
+def test_case_search_filters_and_paginates_whole_cases(api, auth, log_url):
+    client, _ = api
+    headers, _ = auth
+    url = f"{log_url}/cases/search"
+
+    for page, expected_ids in ((1, ["002"]), (2, ["001"]), (3, [])):
+        response = client.post(
+            url, headers=headers, json={"page": page, "page_size": 1}
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert (data["page"], data["page_size"], data["total"]) == (page, 1, 2)
+        assert [item["case_id"] for item in data["items"]] == expected_ids
+
+    filters = {"transition": {"from_activity": "Checked", "to_activity": "Paid"}}
+    analysis = client.post(
+        f"{log_url}/analysis", headers=headers, json={"filters": filters}
+    )
+    assert analysis.status_code == 200, analysis.text
+    matched = client.post(url, headers=headers, json={"filters": filters})
+    assert matched.status_code == 200, matched.text
+    assert matched.json() == {
+        "items": [
+            {
+                "case_id": "001",
+                "variant_id": analysis.json()["variants"][0]["variant_id"],
+                "first_event_at": "2026-12-10T22:00:00Z",
+                "last_event_at": "2026-12-10T22:10:00Z",
+                "event_count": 3,
+                "observed_duration_seconds": 600,
+            }
+        ],
+        "page": 1,
+        "page_size": 20,
+        "total": 1,
+    }
+
+    empty = client.post(url, headers=headers, json={"filters": {"activity": "Unknown"}})
+    assert empty.status_code == 200, empty.text
+    assert empty.json() == {"items": [], "page": 1, "page_size": 20, "total": 0}
+
+    invalid = client.post(url, headers=headers, json={"page_size": 0})
+    assert invalid.status_code == 422
+    assert invalid.json()["code"] == "invalid_request"
+
+
+def test_case_timeline_returns_ordered_events_and_attributes(api, auth):
+    client, _ = api
+    headers, _ = auth
+    case_id = "001 / A+B"
+    content = RICH_CSV.replace(b"\n001,", f"\n{case_id},".encode())
+    draft = upload_csv(client, headers, content)
+    committed = client.post(
+        f"{draft}/commit",
+        headers=headers,
+        json={"source": {}, "mapping": RICH_MAPPING, "timezone": "Europe/Moscow"},
+    )
+    assert committed.status_code == 201, committed.text
+    log_url = f"{API}/logs/{committed.json()['log_id']}"
+
+    timeline = client.get(
+        f"{log_url}/case", headers=headers, params={"case_id": case_id}
+    )
+    assert timeline.status_code == 200, timeline.text
+    data = timeline.json()
+    assert data["case_id"] == case_id
+    assert data["case_attributes"] == {"Region": "Moscow", "Channel": "Web"}
+    events = data["events"]
+    assert [event["source_event_id"] for event in events] == [
+        "E001",
+        "E002",
+        "E003",
+        "E004",
+    ]
+    assert [event["source_row"] for event in events] == [2, 4, 3, 5]
+    assert events[1]["occurred_at"] == events[2]["occurred_at"]
+    assert events[1]["sort_order"] == 2
+    assert events[1]["started_at"] == "2026-12-11T07:04:00Z"
+    assert events[1]["ended_at"] == "2026-12-11T07:04:08Z"
+    assert events[1]["attributes"] == {"Bank": "Bank A", "Result": "Declined"}
+
+    cases = client.post(f"{log_url}/cases/search", headers=headers)
+    assert cases.status_code == 200, cases.text
+    assert cases.json()["items"][0]["variant_id"] == data["variant_id"]
+
+    unknown_case = client.get(
+        f"{log_url}/case", headers=headers, params={"case_id": "009"}
+    )
+    assert unknown_case.status_code == 404
+    assert unknown_case.json()["code"] == "not_found"
+    blank_case = client.get(
+        f"{log_url}/case", headers=headers, params={"case_id": "   "}
+    )
+    assert blank_case.status_code == 422
 
 
 def test_analysis_filters_graph_and_variants_by_whole_cases(api, auth, analysis_url):
@@ -365,10 +466,9 @@ def test_analysis_rejects_invalid_filters(api, auth, analysis_url, filters):
     assert response.json()["message"]
 
 
-def test_analysis_requires_access_to_journal(api, auth, analysis_url):
+def test_log_endpoints_require_access_to_journal(api, auth, log_url):
     client, _ = api
     headers, _ = auth
-    assert client.post(analysis_url, json={}).status_code == 401
 
     email = "another-analysis-user@example.com"
     registered = client.post(
@@ -381,13 +481,20 @@ def test_analysis_requires_access_to_journal(api, auth, analysis_url):
     assert login.is_success, login.text
     other_user = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-    foreign_log = client.post(analysis_url, headers=other_user, json={})
-    missing_log = client.post(
-        f"{API}/logs/{uuid4()}/analysis", headers=headers, json={}
-    )
-    assert foreign_log.status_code == missing_log.status_code == 404
-    assert foreign_log.json() == missing_log.json()
-    assert foreign_log.json()["code"] == "not_found"
+    missing_log_url = f"{API}/logs/{uuid4()}"
+    for method, suffix in (
+        ("POST", "/analysis"),
+        ("POST", "/cases/search"),
+        ("GET", "/case?case_id=001"),
+    ):
+        assert client.request(method, f"{log_url}{suffix}").status_code == 401
+        foreign_log = client.request(method, f"{log_url}{suffix}", headers=other_user)
+        missing_log = client.request(
+            method, f"{missing_log_url}{suffix}", headers=headers
+        )
+        assert foreign_log.status_code == missing_log.status_code == 404
+        assert foreign_log.json() == missing_log.json()
+        assert foreign_log.json()["code"] == "not_found"
 
 
 def test_preview_and_commit_store_rich_journal(api, auth):

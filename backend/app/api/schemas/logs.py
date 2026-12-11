@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.api.schemas.imports_drafts import CellValue
+
 NonBlankString = Annotated[str, Field(pattern=r"\S")]
 
 
@@ -57,3 +59,44 @@ class LogListResponse(BaseModel):
     page: int
     page_size: int
     total: int
+
+
+class CaseSearchRequest(AnalysisRequest):
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=20, ge=1, le=100)
+
+
+class CaseSearchItem(BaseModel):
+    case_id: str
+    variant_id: str
+    first_event_at: datetime
+    last_event_at: datetime
+    event_count: int
+    observed_duration_seconds: float
+
+
+class CaseSearchResponse(BaseModel):
+    items: list[CaseSearchItem]
+    page: int
+    page_size: int
+    total: int
+
+
+class CaseTimelineEvent(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    activity: str
+    occurred_at: datetime
+    source_row: int
+    source_event_id: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    sort_order: int | None = None
+    attributes: dict[str, CellValue] | None = None
+
+
+class CaseTimelineResponse(BaseModel):
+    case_id: str
+    variant_id: str
+    case_attributes: dict[str, CellValue] | None = None
+    events: list[CaseTimelineEvent]
