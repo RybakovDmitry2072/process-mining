@@ -55,6 +55,10 @@ class UsersPublic(SQLModel):
     count: int
 
 
+class Message(SQLModel):
+    message: str
+
+
 # JSON payload containing access token
 class Token(SQLModel):
     access_token: str
@@ -63,7 +67,7 @@ class Token(SQLModel):
 
 # Contents of JWT token
 class TokenPayload(SQLModel):
-    sub: str | None = None
+    sub: uuid.UUID
 
 
 class NewPassword(SQLModel):
