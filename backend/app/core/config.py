@@ -5,8 +5,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import (
     AnyUrl,
+    BaseModel,
     BeforeValidator,
     EmailStr,
+    Field,
     HttpUrl,
     computed_field,
     model_validator,
@@ -19,6 +21,32 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 PROJECT_DIR = BACKEND_DIR.parent
 
 
+class DatabaseConfig(BaseModel):
+    url: str | None = None
+    postgres_server: str | None = None
+    postgres_port: int = 5432
+    postgres_user: str | None = None
+    postgres_password: str = ""
+    postgres_db: str = ""
+
+
+class MailConfig(BaseModel):
+    smtp_tls: bool = True
+    smtp_ssl: bool = False
+    smtp_port: int = 587
+    smtp_host: str | None = None
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    emails_from_email: EmailStr | None = None
+    emails_from_name: str | None = None
+    email_reset_token_expire_hours: int = 48
+    email_test_user: EmailStr = "test@example.com"
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.smtp_host and self.emails_from_email)
+
+
 def parse_cors(v: Any) -> list[str] | str:
     if isinstance(v, str) and not v.startswith("["):
         return [i.strip() for i in v.split(",")]
@@ -29,9 +57,9 @@ def parse_cors(v: Any) -> list[str] | str:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        # Use top level .env file (one level above ./backend/)
         env_file=BACKEND_DIR / ".env",
         env_ignore_empty=True,
+        env_nested_delimiter="__",
         extra="ignore",
     )
     API_V1_STR: str = "/api/v1"
@@ -40,6 +68,9 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
     FRONTEND_HOST: str = "http://localhost:5173"
     ENVIRONMENT: Literal["local", "staging", "production"] = "local"
+
+    database: DatabaseConfig = Field(default_factory=DatabaseConfig)
+    mail: MailConfig = Field(default_factory=MailConfig)
 
     BACKEND_CORS_ORIGINS: Annotated[
         list[AnyUrl] | str, BeforeValidator(parse_cors)
@@ -54,59 +85,46 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str
     SENTRY_DSN: HttpUrl | None = None
-    DATABASE_URL: str | None = None
-    POSTGRES_SERVER: str | None = None
-    POSTGRES_PORT: int = 5432
-    POSTGRES_USER: str | None = None
-    POSTGRES_PASSWORD: str = ""
-    POSTGRES_DB: str = ""
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def SQLALCHEMY_DATABASE_URI(self) -> str:
-        if self.DATABASE_URL:
-            return self.DATABASE_URL
+        db = self.database
+
+        if db.url:
+            return db.url
 
         if self.ENVIRONMENT == "local":
             return f"sqlite:///{BACKEND_DIR / 'process_mining.sqlite3'}"
 
-        if not self.POSTGRES_SERVER or not self.POSTGRES_USER:
-            raise ValueError("Set DATABASE_URL or POSTGRES_SERVER and POSTGRES_USER.")
+        if not db.postgres_server or not db.postgres_user:
+            raise ValueError(
+                "Set DATABASE__URL or both DATABASE__POSTGRES_SERVER "
+                "and DATABASE__POSTGRES_USER."
+            )
 
         return str(
             MultiHostUrl.build(
                 scheme="postgresql+psycopg",
-                username=self.POSTGRES_USER,
-                password=self.POSTGRES_PASSWORD,
-                host=self.POSTGRES_SERVER,
-                port=self.POSTGRES_PORT,
-                path=self.POSTGRES_DB,
+                username=db.postgres_user,
+                password=db.postgres_password,
+                host=db.postgres_server,
+                port=db.postgres_port,
+                path=db.postgres_db,
             )
         )
 
-    SMTP_TLS: bool = True
-    SMTP_SSL: bool = False
-    SMTP_PORT: int = 587
-    SMTP_HOST: str | None = None
-    SMTP_USER: str | None = None
-    SMTP_PASSWORD: str | None = None
-    EMAILS_FROM_EMAIL: EmailStr | None = None
-    EMAILS_FROM_NAME: EmailStr | None = None
-
     @model_validator(mode="after")
     def _set_default_emails_from(self) -> Self:
-        if not self.EMAILS_FROM_NAME:
-            self.EMAILS_FROM_NAME = self.PROJECT_NAME
+        if not self.mail.emails_from_name:
+            self.mail.emails_from_name = self.PROJECT_NAME
         return self
-
-    EMAIL_RESET_TOKEN_EXPIRE_HOURS: int = 48
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def emails_enabled(self) -> bool:
-        return bool(self.SMTP_HOST and self.EMAILS_FROM_EMAIL)
+        return self.mail.enabled
 
-    EMAIL_TEST_USER: EmailStr = "test@example.com"
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str
 
@@ -124,7 +142,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _enforce_non_default_secrets(self) -> Self:
         self._check_default_secret("SECRET_KEY", self.SECRET_KEY)
-        self._check_default_secret("POSTGRES_PASSWORD", self.POSTGRES_PASSWORD)
+        self._check_default_secret(
+            "DATABASE__POSTGRES_PASSWORD", self.database.postgres_password
+        )
         self._check_default_secret(
             "FIRST_SUPERUSER_PASSWORD", self.FIRST_SUPERUSER_PASSWORD
         )
