@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from threading import Barrier
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -202,7 +202,8 @@ def upload_csv(client, headers, content):
     return f"{API}/imports/{response.json()['import_id']}"
 
 
-def test_analysis_filters_graph_and_variants_by_whole_cases(api, auth):
+@pytest.fixture
+def analysis_url(api, auth):
     client, _ = api
     headers, _ = auth
     content = (
@@ -224,7 +225,13 @@ def test_analysis_filters_graph_and_variants_by_whole_cases(api, auth):
         },
     )
     assert committed.status_code == 201, committed.text
-    url = f"{API}/logs/{committed.json()['log_id']}/analysis"
+    return f"{API}/logs/{committed.json()['log_id']}/analysis"
+
+
+def test_analysis_filters_graph_and_variants_by_whole_cases(api, auth, analysis_url):
+    client, _ = api
+    headers, _ = auth
+    url = analysis_url
 
     full = client.post(url, headers=headers, json={})
     assert full.status_code == 200, full.text
@@ -283,6 +290,104 @@ def test_analysis_filters_graph_and_variants_by_whole_cases(api, auth):
         },
         "variants": [],
     }
+
+
+def test_analysis_without_body_matches_empty_filters(api, auth, analysis_url):
+    client, _ = api
+    headers, _ = auth
+    empty_filters = client.post(analysis_url, headers=headers, json={"filters": {}})
+    no_body = client.post(analysis_url, headers=headers)
+
+    assert empty_filters.status_code == no_body.status_code == 200
+    assert no_body.json() == empty_filters.json()
+    assert no_body.json()["summary"]["case_count"] == 2
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected_routes"),
+    [
+        ({"date_from": "2026-12-11"}, [["Created", "Checked", "Paid"]]),
+        ({"date_to": "2026-12-10"}, [["Created", "Cancelled"]]),
+        ({"transition": {"from_activity": "Paid", "to_activity": "Checked"}}, []),
+        ({"transition": {"from_activity": "Created", "to_activity": "Paid"}}, []),
+        ({"variant_id": "unknown-variant"}, []),
+    ],
+    ids=[
+        "date-from",
+        "date-to",
+        "reverse-transition",
+        "non-adjacent",
+        "unknown-variant",
+    ],
+)
+def test_analysis_filter_boundaries(api, auth, analysis_url, filters, expected_routes):
+    client, _ = api
+    headers, _ = auth
+    response = client.post(analysis_url, headers=headers, json={"filters": filters})
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert [variant["activities"] for variant in data["variants"]] == expected_routes
+    assert data["summary"]["event_count"] == sum(map(len, expected_routes))
+    assert data["graph"]["total_edge_count"] == sum(
+        len(route) - 1 for route in expected_routes
+    )
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"date_from": "2026-12-11", "date_to": "2026-12-10"},
+        {"date_from": "2026-02-30"},
+        {"activity": "   "},
+        {"variant_id": ""},
+        {"transition": {"from_activity": "Created"}},
+        {"transition": {"from_activity": "Created", "to_activity": " "}},
+        {"unexpected": True},
+    ],
+    ids=[
+        "reversed-dates",
+        "impossible-date",
+        "blank-activity",
+        "blank-variant",
+        "missing-transition-target",
+        "blank-transition-target",
+        "unknown-filter",
+    ],
+)
+def test_analysis_rejects_invalid_filters(api, auth, analysis_url, filters):
+    client, _ = api
+    headers, _ = auth
+    response = client.post(analysis_url, headers=headers, json={"filters": filters})
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "invalid_request"
+    assert response.json()["message"]
+
+
+def test_analysis_requires_access_to_journal(api, auth, analysis_url):
+    client, _ = api
+    headers, _ = auth
+    assert client.post(analysis_url, json={}).status_code == 401
+
+    email = "another-analysis-user@example.com"
+    registered = client.post(
+        f"{API}/users/signup", json={"email": email, "password": PASSWORD}
+    )
+    assert registered.is_success, registered.text
+    login = client.post(
+        f"{API}/login/access-token", data={"username": email, "password": PASSWORD}
+    )
+    assert login.is_success, login.text
+    other_user = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    foreign_log = client.post(analysis_url, headers=other_user, json={})
+    missing_log = client.post(
+        f"{API}/logs/{uuid4()}/analysis", headers=headers, json={}
+    )
+    assert foreign_log.status_code == missing_log.status_code == 404
+    assert foreign_log.json() == missing_log.json()
+    assert foreign_log.json()["code"] == "not_found"
 
 
 def test_preview_and_commit_store_rich_journal(api, auth):
