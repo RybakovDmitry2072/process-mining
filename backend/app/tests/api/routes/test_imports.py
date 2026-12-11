@@ -2,8 +2,10 @@ import os
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from threading import Barrier
 from uuid import UUID
 
 import pytest
@@ -13,12 +15,37 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.api.deps import get_db
 from app.core.config import settings
 from app.main import app
-from app.models import ImportDraft
+from app.models import Case, Event, EventLog, ImportDraft
+from app.services import import_commit
 
 API = settings.API_V1_STR
 CSV = ("case_id,activity,occurred_at\n001,Создана,2026-12-11T10:00:00Z\n").encode()
 EMAIL = "import-test@example.com"
 PASSWORD = "local-test-password"
+RICH_CSV = (
+    b"Order,Event,Action,Start,End,Step,Region,Channel,Bank,Result\n"
+    b"001,E001,Created,11.12.2026 10:00:00,,1,Moscow,Web,,\n"
+    b"001,E003,Payment,11.12.2026 10:04:00,11.12.2026 10:04:20,3,Moscow,Web,Bank B,OK\n"
+    b"001,E002,Payment,11.12.2026 10:04:00,11.12.2026 10:04:08,2,Moscow,Web,Bank A,Declined\n"
+    b"001,E004,Confirmed,11.12.2026 10:05:00,,4,Moscow,Web,,\n"
+    b"002,E005,Created,11.12.2026 11:00:00,,1,Kazan,App,,\n"
+    b"002,E006,Cancelled,11.12.2026 11:02:00,,2,,App,,\n"
+)
+RICH_MAPPING = {
+    "case_id": 0,
+    "source_event_id": 1,
+    "activity": 2,
+    "started_at": 3,
+    "ended_at": 4,
+    "sort_order": 5,
+    "case_attributes": [6, 7],
+    "event_attributes": [8, 9],
+}
+BASIC_REQUEST = {
+    "source": {},
+    "mapping": {"case_id": 0, "activity": 1, "occurred_at": 2},
+    "timezone": "UTC",
+}
 
 
 @pytest.fixture
@@ -153,6 +180,189 @@ def test_migration_creates_schema_on_empty_database(tmp_path):
             row[0]
             for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        assert {"users", "import_drafts", "alembic_version"} <= tables
+        assert {
+            "users",
+            "import_drafts",
+            "event_logs",
+            "cases",
+            "events",
+            "alembic_version",
+        } <= tables
         keys = db.execute("PRAGMA foreign_key_list(import_drafts)").fetchall()
         assert any(row[2:5] == ("users", "owner_id", "id") for row in keys)
+        keys = db.execute("PRAGMA foreign_key_list(events)").fetchall()
+        assert any(row[2:5] == ("cases", "case_ref", "id") for row in keys)
+
+
+def upload_csv(client, headers, content):
+    response = client.post(
+        f"{API}/imports", headers=headers, files={"file": ("sample.csv", content)}
+    )
+    assert response.status_code == 201, response.text
+    return f"{API}/imports/{response.json()['import_id']}"
+
+
+def test_preview_and_commit_store_rich_journal(api, auth):
+    client, engine = api
+    headers, _ = auth
+    path = upload_csv(client, headers, RICH_CSV)
+    body = {"source": {}, "mapping": RICH_MAPPING, "timezone": "Europe/Moscow"}
+
+    raw = client.post(f"{path}/preview", headers=headers, json={"source": {}})
+    assert raw.status_code == 200, raw.text
+    assert raw.json()["rows"][0]["values"][0] == "001"
+    assert "event" not in raw.json()["rows"][0]
+
+    preview = client.post(f"{path}/preview", headers=headers, json=body)
+    assert preview.status_code == 200, preview.text
+    row = preview.json()["rows"][1]
+    assert row["case_attributes"] == {"Region": "Moscow", "Channel": "Web"}
+    assert row["event"]["occurred_at"] == "2026-12-11T07:04:00Z"
+    assert row["event"]["sort_order"] == 3
+    assert row["event"]["attributes"] == {"Bank": "Bank B", "Result": "OK"}
+
+    committed = client.post(f"{path}/commit", headers=headers, json=body)
+    assert committed.status_code == 201, committed.text
+    result = committed.json()
+    assert (result["event_count"], result["case_count"]) == (6, 2)
+    assert result["warnings"][0]["code"] == "timestamp_ties"
+    assert result["warnings"][0]["case_count"] == 1
+
+    equivalent = {
+        **body,
+        "source": {"encoding": "utf-8", "delimiter": ","},
+        "mapping": {**RICH_MAPPING, "case_attributes": [7, 6]},
+        "column_types": {"3": {"data_type": "datetime"}, "5": {"data_type": "integer"}},
+    }
+    replay = client.post(f"{path}/commit", headers=headers, json=equivalent)
+    assert replay.status_code == 200 and replay.json() == result
+    invalid = client.post(
+        f"{path}/commit",
+        headers=headers,
+        json={**body, "column_types": {"99": {"data_type": "string"}}},
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["code"] == "invalid_column_types"
+    changed = client.post(
+        f"{path}/commit", headers=headers, json={**body, "timezone": "UTC"}
+    )
+    assert changed.status_code == 409
+    assert changed.json()["code"] == "import_already_committed"
+    assert client.post(f"{path}/preview", headers=headers, json=body).status_code == 409
+
+    with Session(engine) as session:
+        logs = session.exec(select(EventLog)).all()
+        assert [log.id for log in logs] == [UUID(result["log_id"])]
+        cases = {case.case_id: case for case in session.exec(select(Case))}
+        assert cases["002"].attributes == {"Region": "Kazan", "Channel": "App"}
+        events = session.exec(
+            select(Event)
+            .where(Event.case_ref == cases["001"].id)
+            .order_by(
+                Event.occurred_at, Event.sort_order.nulls_last(), Event.source_row
+            )
+        ).all()
+        assert [event.source_event_id for event in events] == [
+            "E001",
+            "E002",
+            "E003",
+            "E004",
+        ]
+        assert events[1].attributes == {"Bank": "Bank A", "Result": "Declined"}
+        assert events[1].ended_at > events[1].started_at
+        assert len(session.exec(select(Event)).all()) == 6
+
+
+def test_preview_and_commit_reject_another_owners_draft(api, auth):
+    client, _ = api
+    headers, _ = auth
+    path = upload_csv(client, headers, CSV)
+
+    second_email = "another-import-test@example.com"
+    registered = client.post(
+        f"{API}/users/signup", json={"email": second_email, "password": PASSWORD}
+    )
+    assert registered.is_success, registered.text
+    login = client.post(
+        f"{API}/login/access-token",
+        data={"username": second_email, "password": PASSWORD},
+    )
+    assert login.is_success, login.text
+    other_user = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    for action in ("preview", "commit"):
+        response = client.post(
+            f"{path}/{action}", headers=other_user, json=BASIC_REQUEST
+        )
+        assert response.status_code == 404
+        assert response.json()["code"] == "not_found"
+
+
+def test_commit_rejects_error_beyond_preview(api, auth):
+    client, engine = api
+    headers, _ = auth
+    content = CSV.splitlines(keepends=True)[0] + CSV.splitlines(keepends=True)[1] * 20
+    path = upload_csv(client, headers, content + b"001,Broken,invalid\n")
+
+    preview = client.post(f"{path}/preview", headers=headers, json=BASIC_REQUEST)
+    assert preview.status_code == 200
+    assert len(preview.json()["rows"]) == 20
+    assert all(not row["errors"] for row in preview.json()["rows"])
+
+    result = client.post(f"{path}/commit", headers=headers, json=BASIC_REQUEST)
+    assert result.status_code == 422, result.text
+    assert result.json()["error_count"] == 1
+    assert result.json()["errors"][0]["row"] == 22
+    assert result.json()["errors"][0]["column_index"] == 2
+    with Session(engine) as session:
+        assert session.exec(select(EventLog)).first() is None
+        assert session.exec(select(Case)).first() is None
+        assert session.exec(select(Event)).first() is None
+
+
+def test_commit_rejects_conflicting_case_attributes(api, auth):
+    client, engine = api
+    headers, _ = auth
+    csv = RICH_CSV.replace(b",3,Moscow,Web", b",3,Kazan,Web")
+    path = upload_csv(client, headers, csv)
+
+    response = client.post(
+        f"{path}/commit",
+        headers=headers,
+        json={"source": {}, "mapping": RICH_MAPPING, "timezone": "Europe/Moscow"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "invalid_event_rows"
+    assert response.json()["errors"][0]["row"] == 3
+    assert response.json()["errors"][0]["field"] == "case_attributes"
+    with Session(engine) as session:
+        assert session.exec(select(EventLog)).first() is None
+
+
+def test_concurrent_confirmations_create_one_log(api, auth, monkeypatch):
+    client, engine = api
+    headers, _ = auth
+    path = upload_csv(client, headers, CSV)
+    barrier = Barrier(2)
+    original_parse = import_commit.parse_csv_import
+
+    def synchronized_parse(*args, **kwargs):
+        parsed = original_parse(*args, **kwargs)
+        barrier.wait(timeout=10)
+        return parsed
+
+    def confirm():
+        return client.post(f"{path}/commit", headers=headers, json=BASIC_REQUEST)
+
+    monkeypatch.setattr(import_commit, "parse_csv_import", synchronized_parse)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(confirm)
+        second = pool.submit(confirm)
+        responses = [first.result(timeout=15), second.result(timeout=15)]
+
+    assert sorted(response.status_code for response in responses) == [200, 201]
+    assert responses[0].json() == responses[1].json()
+    with Session(engine) as session:
+        assert len(session.exec(select(EventLog)).all()) == 1
+        assert len(session.exec(select(Event)).all()) == 1

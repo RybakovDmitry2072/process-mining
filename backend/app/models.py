@@ -1,6 +1,8 @@
 import uuid
+from datetime import datetime, timezone
 
 from pydantic import EmailStr
+from sqlalchemy import JSON, Column, Index, UniqueConstraint
 from sqlalchemy.orm import declared_attr
 from sqlmodel import Field, SQLModel
 
@@ -65,6 +67,53 @@ class ImportDraft(Base, table=True):
     file_name: str
     format: str
     content: bytes
+
+
+class EventLog(Base, table=True):
+    import_id: uuid.UUID = Field(
+        foreign_key="import_drafts.id", ondelete="CASCADE", unique=True
+    )
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    settings: dict = Field(sa_column=Column(JSON, nullable=False))
+    event_count: int
+    case_count: int
+    warnings: list[dict] = Field(sa_column=Column(JSON, nullable=False))
+
+
+class Case(Base, table=True):
+    __table_args__ = (
+        UniqueConstraint("log_id", "case_id", name="uq_cases_log_case_id"),
+    )
+
+    log_id: uuid.UUID = Field(foreign_key="event_logs.id", ondelete="CASCADE")
+    case_id: str
+    attributes: dict[str, str | int | float | bool | None] = Field(
+        default_factory=dict, sa_column=Column(JSON, nullable=False)
+    )
+
+
+class Event(Base, table=True):
+    __table_args__ = (
+        Index(
+            "ix_events_case_ref_order",
+            "case_ref",
+            "occurred_at",
+            "sort_order",
+            "source_row",
+        ),
+    )
+
+    case_ref: uuid.UUID = Field(foreign_key="cases.id", ondelete="CASCADE")
+    activity: str
+    occurred_at: datetime
+    source_row: int
+    source_event_id: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    sort_order: int | None = None
+    attributes: dict[str, str | int | float | bool | None] = Field(
+        default_factory=dict, sa_column=Column(JSON, nullable=False)
+    )
 
 
 # Properties to return via API, id is always required

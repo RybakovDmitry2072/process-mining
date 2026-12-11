@@ -1,0 +1,158 @@
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
+from app.api.schemas.imports_drafts import (
+    CellValue,
+    ImportCommitRequest,
+    PreviewError,
+)
+from app.models import Case, Event, EventLog, ImportDraft
+from app.services.import_preview import ROLE_TYPES, InvalidPreview, parse_csv_import
+
+
+class InvalidEventRows(InvalidPreview):
+    def __init__(self, errors: list[PreviewError]) -> None:
+        super().__init__("invalid_event_rows", "Исправьте ошибки в журнале.")
+        self.error_count = len(errors)
+        self.errors = sorted(errors, key=lambda error: (error.row, error.column_index))[
+            :20
+        ]
+
+
+class ImportAlreadyCommitted(InvalidPreview):
+    def __init__(self) -> None:
+        super().__init__("import_already_committed", "Этот черновик уже импортирован.")
+
+
+def existing_log(session: Session, import_id: UUID) -> EventLog | None:
+    return session.exec(select(EventLog).where(EventLog.import_id == import_id)).first()
+
+
+def effective_settings(request: ImportCommitRequest) -> dict[str, Any]:
+    mapping = request.mapping.model_dump(exclude_none=True)
+    for role in ("case_attributes", "event_attributes"):
+        mapping[role] = sorted(mapping[role])
+    roles = dict(request.mapping.column_roles())
+    return {
+        "source": request.source.model_dump(),
+        "mapping": mapping,
+        "timezone": request.timezone,
+        "column_types": {
+            str(index): option.model_dump(exclude_none=True)
+            for index, option in (request.column_types or {}).items()
+            if option.datetime_format is not None
+            or option.data_type != ROLE_TYPES.get(roles.get(index, ""), "string")
+        },
+    }
+
+
+def repeat_commit(log: EventLog, settings: Mapping[str, Any]) -> tuple[EventLog, bool]:
+    if log.settings != settings:
+        raise ImportAlreadyCommitted
+    return log, False
+
+
+def commit_csv_import(
+    session: Session, draft: ImportDraft, request: ImportCommitRequest
+) -> tuple[EventLog, bool]:
+    import_id = draft.id
+    options = effective_settings(request)
+    committed = existing_log(session, import_id)
+    if committed is not None:
+        if committed.settings == options and request.column_types:
+            parse_csv_import(draft.content, request, preview=True)
+        return repeat_commit(committed, options)
+
+    content = draft.content
+    # Release the read transaction before parsing or trying to insert this log.
+    session.rollback()
+    parsed = parse_csv_import(content, request, preview=False)
+    attribute_indices = {
+        parsed.columns[index].name: index for index in request.mapping.case_attributes
+    }
+    errors = []
+    case_attributes: dict[str, dict[str, CellValue]] = {}
+    timestamps: set[tuple[str, datetime]] = set()
+    cases_with_ties = set()
+
+    for row in parsed.rows:
+        errors.extend(row.errors or [])
+        if row.event is None:
+            continue
+
+        case_id = row.event.case_id
+        attributes = case_attributes.setdefault(case_id, {})
+        for name, value in (row.case_attributes or {}).items():
+            if value is None:
+                continue
+            if name in attributes and attributes[name] != value:
+                errors.append(
+                    PreviewError(
+                        row=row.row,
+                        column_index=attribute_indices[name],
+                        field="case_attributes",
+                        message=f"Атрибут «{name}» меняется у экземпляра «{case_id}».",
+                    )
+                )
+            else:
+                attributes[name] = value
+
+        timestamp = (case_id, row.event.occurred_at)
+        if timestamp in timestamps:
+            cases_with_ties.add(case_id)
+        timestamps.add(timestamp)
+
+    if errors:
+        raise InvalidEventRows(errors)
+
+    warnings = []
+    if cases_with_ties:
+        warnings.append(
+            {
+                "code": "timestamp_ties",
+                "message": "В некоторых экземплярах совпадают временные метки.",
+                "case_count": len(cases_with_ties),
+            }
+        )
+    log = EventLog(
+        import_id=import_id,
+        settings=options,
+        event_count=len(parsed.rows),
+        case_count=len(case_attributes),
+        warnings=warnings,
+    )
+    cases = {
+        case_id: Case(log_id=log.id, case_id=case_id, attributes=attributes)
+        for case_id, attributes in case_attributes.items()
+    }
+    events = [
+        Event(
+            case_ref=cases[row.event.case_id].id,
+            source_row=row.row,
+            attributes=row.event.attributes or {},
+            **row.event.model_dump(exclude={"case_id", "attributes"}),
+        )
+        for row in parsed.rows
+        if row.event is not None
+    ]
+
+    try:
+        session.add(log)
+        session.flush()
+        session.add_all(cases.values())
+        session.flush()
+        session.add_all(events)
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        committed = existing_log(session, import_id)
+        if committed is None:
+            raise
+        return repeat_commit(committed, options)
+
+    return log, True
