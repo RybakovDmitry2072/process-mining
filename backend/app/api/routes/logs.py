@@ -1,17 +1,48 @@
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from sqlalchemy import func
 from sqlmodel import select
 
 from app.api.deps import CurrentUser, SessionDep
-from app.api.schemas.logs import AnalysisRequest, LogListItem, LogListResponse
+from app.api.schemas.logs import (
+    AnalysisFilters,
+    AnalysisRequest,
+    LogListItem,
+    LogListResponse,
+)
 from app.models import Case, Event, EventLog, ImportDraft
 from app.services.process_analysis import build_analysis
 
-router = APIRouter(prefix="/logs", tags=["logs"])
+
+class LogsRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as error:
+                if request.method != "POST":
+                    raise
+
+                return JSONResponse(
+                    status_code=422,
+                    content={
+                        "code": "invalid_request",
+                        "message": error.errors()[0]["msg"],
+                    },
+                )
+
+        return handle
+
+
+router = APIRouter(prefix="/logs", tags=["logs"], route_class=LogsRoute)
 
 
 @router.get("", response_model=LogListResponse)
@@ -102,15 +133,12 @@ def analyze_log(
             content={"code": "not_found", "message": "Журнал не найден."},
         )
 
-    if body is not None and body.filters:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "code": "invalid_request",
-                "message": "Поддерживается анализ всего журнала. Передайте пустые filters.",
-            },
-        )
-
     events = session.exec(select(Event).join(Case).where(Case.log_id == log_id)).all()
 
-    return build_analysis(events)
+    filters = body.filters if body is not None else AnalysisFilters()
+
+    return build_analysis(
+        events,
+        filters=filters,
+        journal_timezone=ZoneInfo(log.settings["timezone"]),
+    )

@@ -1,9 +1,13 @@
 import hashlib
 import json
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from statistics import median
+from zoneinfo import ZoneInfo
 
+from app.api.schemas.logs import AnalysisFilters
 from app.models import Event
 
 
@@ -12,7 +16,64 @@ def stable_id(prefix: str, activities: tuple[str, ...]) -> str:
     return f"{prefix}_{hashlib.sha256(payload).hexdigest()}"
 
 
-def build_analysis(events: Sequence[Event]) -> dict:
+@dataclass(frozen=True)
+class CaseTrace:
+    activities: tuple[str, ...]
+    first_event_at: datetime
+
+
+CaseCheck = Callable[[CaseTrace], bool]
+
+
+def build_case_checks(
+    filters: AnalysisFilters,
+    journal_timezone: ZoneInfo,
+) -> list[CaseCheck]:
+    checks: list[CaseCheck] = []
+
+    activity = filters.activity
+    if activity is not None:
+        checks.append(lambda trace: activity in trace.activities)
+
+    variant_id = filters.variant_id
+    if variant_id is not None:
+        checks.append(lambda trace: stable_id("v", trace.activities) == variant_id)
+
+    transition = filters.transition
+    if transition is not None:
+        expected = (transition.from_activity, transition.to_activity)
+
+        def has_transition(trace: CaseTrace) -> bool:
+            pairs = zip(trace.activities, trace.activities[1:], strict=False)
+            return any(pair == expected for pair in pairs)
+
+        checks.append(has_transition)
+
+    date_from = filters.date_from
+    date_to = filters.date_to
+    if date_from is not None or date_to is not None:
+
+        def starts_in_period(trace: CaseTrace) -> bool:
+            first_event_at = trace.first_event_at
+            if first_event_at.tzinfo is None:
+                first_event_at = first_event_at.replace(tzinfo=timezone.utc)
+
+            local_date = first_event_at.astimezone(journal_timezone).date()
+            return (date_from is None or local_date >= date_from) and (
+                date_to is None or local_date <= date_to
+            )
+
+        checks.append(starts_in_period)
+
+    return checks
+
+
+def build_analysis(
+    events: Sequence[Event],
+    *,
+    filters: AnalysisFilters,
+    journal_timezone: ZoneInfo,
+) -> dict:
     events_by_case = defaultdict(list)
     for event in events:
         events_by_case[event.case_ref].append(event)
@@ -22,6 +83,10 @@ def build_analysis(events: Sequence[Event]) -> dict:
     edge_intervals = defaultdict(list)
     edge_cases = Counter()
     variant_durations = defaultdict(list)
+
+    case_count = 0
+    event_count = 0
+    checks = build_case_checks(filters, journal_timezone)
 
     for case_events in events_by_case.values():
         case_events.sort(
@@ -34,12 +99,20 @@ def build_analysis(events: Sequence[Event]) -> dict:
         )
 
         activities = tuple(event.activity for event in case_events)
+        trace = CaseTrace(activities, case_events[0].occurred_at)
+        if not all(check(trace) for check in checks):
+            continue
+
+        case_count += 1
+        event_count += len(case_events)
+
         node_events.update(activities)
         node_cases.update(set(activities))
 
-        first_time = case_events[0].occurred_at
         last_time = case_events[-1].occurred_at
-        variant_durations[activities].append((last_time - first_time).total_seconds())
+        variant_durations[activities].append(
+            (last_time - trace.first_event_at).total_seconds()
+        )
 
         case_edges = set()
         for previous, current in zip(case_events, case_events[1:], strict=False):
@@ -88,7 +161,6 @@ def build_analysis(events: Sequence[Event]) -> dict:
         for source, target in visible_edges
     ]
 
-    case_count = len(events_by_case)
     variants = [
         {
             "variant_id": stable_id("v", activities),
@@ -103,7 +175,7 @@ def build_analysis(events: Sequence[Event]) -> dict:
 
     return {
         "summary": {
-            "event_count": len(events),
+            "event_count": event_count,
             "case_count": case_count,
             "variant_count": len(variants),
         },

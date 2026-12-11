@@ -202,6 +202,89 @@ def upload_csv(client, headers, content):
     return f"{API}/imports/{response.json()['import_id']}"
 
 
+def test_analysis_filters_graph_and_variants_by_whole_cases(api, auth):
+    client, _ = api
+    headers, _ = auth
+    content = (
+        b"case_id,activity,occurred_at,step\n"
+        b"001,Created,2026-12-10T22:00:00Z,1\n"
+        b"001,Paid,2026-12-10T22:10:00Z,3\n"
+        b"001,Checked,2026-12-10T22:10:00Z,2\n"
+        b"002,Created,2026-12-10T20:00:00Z,1\n"
+        b"002,Cancelled,2026-12-10T20:30:00Z,2\n"
+    )
+    draft_url = upload_csv(client, headers, content)
+    committed = client.post(
+        f"{draft_url}/commit",
+        headers=headers,
+        json={
+            "source": {},
+            "mapping": {**BASIC_REQUEST["mapping"], "sort_order": 3},
+            "timezone": "Europe/Moscow",
+        },
+    )
+    assert committed.status_code == 201, committed.text
+    url = f"{API}/logs/{committed.json()['log_id']}/analysis"
+
+    full = client.post(url, headers=headers, json={})
+    assert full.status_code == 200, full.text
+    assert full.json()["summary"] == {
+        "case_count": 2,
+        "event_count": 5,
+        "variant_count": 2,
+    }
+    expected_route = ["Created", "Checked", "Paid"]
+    variant_id = next(
+        variant["variant_id"]
+        for variant in full.json()["variants"]
+        if variant["activities"] == expected_route
+    )
+    transition = {"from_activity": "Checked", "to_activity": "Paid"}
+    for filters in (
+        {"activity": "Checked"},
+        {"date_from": "2026-12-11", "date_to": "2026-12-11"},
+        {"variant_id": variant_id},
+        {"transition": transition},
+        {"activity": "Checked", "transition": transition},
+    ):
+        response = client.post(url, headers=headers, json={"filters": filters})
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["summary"] == {
+            "case_count": 1,
+            "event_count": 3,
+            "variant_count": 1,
+        }
+        assert data["graph"]["total_edge_count"] == 2
+        assert {
+            node["label"]: node["event_count"] for node in data["graph"]["nodes"]
+        } == {
+            "Created": 1,
+            "Checked": 1,
+            "Paid": 1,
+        }
+        assert data["variants"][0]["activities"] == expected_route
+        assert data["variants"][0]["variant_id"] == variant_id
+        assert data["variants"][0]["case_share"] == 1.0
+
+    empty = client.post(
+        url,
+        headers=headers,
+        json={"filters": {"activity": "Cancelled", "transition": transition}},
+    )
+    assert empty.status_code == 200, empty.text
+    assert empty.json() == {
+        "summary": {"case_count": 0, "event_count": 0, "variant_count": 0},
+        "graph": {
+            "total_node_count": 0,
+            "total_edge_count": 0,
+            "nodes": [],
+            "edges": [],
+        },
+        "variants": [],
+    }
+
+
 def test_preview_and_commit_store_rich_journal(api, auth):
     client, engine = api
     headers, _ = auth
