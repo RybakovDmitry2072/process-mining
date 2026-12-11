@@ -1,3 +1,4 @@
+from sqlalchemy import event
 from sqlmodel import Session, create_engine, select
 
 from app import crud
@@ -5,6 +6,12 @@ from app.core.config import settings
 from app.models import User, UserCreate
 
 engine = create_engine(str(settings.SQLALCHEMY_DATABASE_URI))
+
+if engine.dialect.name == "sqlite":
+
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON").close()
 
 
 # make sure all SQLModel models are imported (app.models) before initializing DB
