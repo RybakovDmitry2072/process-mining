@@ -4,11 +4,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+ImportFormat = Literal["csv", "xlsx"]
+
 
 class ImportUploadResponse(BaseModel):
     import_id: UUID
     file_name: str
-    format: Literal["csv"]
+    format: ImportFormat
     sheet_names: list[str]
 
 
@@ -22,6 +24,12 @@ class CsvSource(BaseModel):
 
     delimiter: Literal[",", ";", "\t"] = ","
     encoding: Literal["utf-8", "windows-1251"] = "utf-8"
+
+
+class XlsxSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sheet_name: str = Field(min_length=1)
 
 
 ColumnDataType = Literal["string", "integer", "number", "boolean", "datetime"]
@@ -60,7 +68,7 @@ class EventMapping(BaseModel):
 
 
 class ImportPreviewRequest(BaseModel):
-    source: CsvSource
+    source: CsvSource | XlsxSource
     mapping: EventMapping | None = None
     column_types: dict[int, ColumnType] | None = None
     timezone: str | None = None

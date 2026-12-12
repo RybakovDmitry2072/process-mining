@@ -1,0 +1,89 @@
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func
+from sqlmodel import Session, select
+
+from app.api.schemas.logs import AnalysisFilters, LogListItem, LogListResponse
+from app.models import Case, Event, EventLog, ImportDraft
+from app.services.process_analysis import build_analysis
+
+
+def get_owned_log(session: Session, log_id: UUID, owner_id: UUID) -> EventLog | None:
+    return session.exec(
+        select(EventLog)
+        .join(ImportDraft)
+        .where(EventLog.id == log_id, ImportDraft.owner_id == owner_id)
+    ).first()
+
+
+def list_owned_logs(
+    session: Session, owner_id: UUID, page: int, page_size: int
+) -> LogListResponse:
+    owner_filter = ImportDraft.owner_id == owner_id
+
+    total = session.exec(
+        select(func.count()).select_from(EventLog).join(ImportDraft).where(owner_filter)
+    ).one()
+
+    page_rows = session.exec(
+        select(EventLog, ImportDraft.file_name)
+        .join(ImportDraft)
+        .where(owner_filter)
+        .order_by(EventLog.created_at.desc(), EventLog.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    log_ids = [log.id for log, _ in page_rows]
+    bounds_by_log = {}
+
+    if log_ids:
+        bounds = session.exec(
+            select(
+                Case.log_id,
+                func.min(Event.occurred_at),
+                func.max(Event.occurred_at),
+            )
+            .select_from(Case)
+            .join(Event)
+            .where(Case.log_id.in_(log_ids))
+            .group_by(Case.log_id)
+        ).all()
+
+        bounds_by_log = {
+            log_id: (first_at, last_at) for log_id, first_at, last_at in bounds
+        }
+
+    items = []
+    for log, file_name in page_rows:
+        first_at, last_at = bounds_by_log.get(log.id, (None, None))
+        items.append(
+            LogListItem(
+                log_id=log.id,
+                file_name=file_name,
+                sheet_name=log.settings["source"].get("sheet_name"),
+                timezone=log.settings["timezone"],
+                created_at=log.created_at,
+                first_event_at=first_at,
+                last_event_at=last_at,
+                event_count=log.event_count,
+                case_count=log.case_count,
+            )
+        )
+
+    return LogListResponse(
+        items=items,
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+def analyze_event_log(
+    session: Session, log: EventLog, filters: AnalysisFilters
+) -> dict:
+    events = session.exec(select(Event).join(Case).where(Case.log_id == log.id)).all()
+    return build_analysis(
+        events, filters=filters, journal_timezone=ZoneInfo(log.settings["timezone"])
+    )

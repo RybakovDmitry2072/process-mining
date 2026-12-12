@@ -4,12 +4,15 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.api.deps import get_db
@@ -138,12 +141,19 @@ def test_upload_requires_authentication(api):
 @pytest.mark.parametrize(
     ("name", "content", "limit", "status", "code"),
     [
-        ("sample.xlsx", CSV, 1000, 415, "unsupported_file_format"),
+        ("sample.xls", CSV, 1000, 415, "unsupported_file_format"),
+        ("broken.xlsx", CSV, 1000, 422, "invalid_file"),
         ("empty.csv", b"", 1000, 422, "invalid_file"),
         ("blank.csv", b" \n\t", 1000, 422, "invalid_file"),
         ("large.csv", b"x" * 65, 64, 413, "file_too_large"),
     ],
-    ids=["unsupported-extension", "empty-file", "blank-file", "oversize-file"],
+    ids=[
+        "unsupported-extension",
+        "broken-xlsx",
+        "empty-file",
+        "blank-file",
+        "oversize-file",
+    ],
 )
 def test_invalid_upload_creates_no_draft(
     api, auth, monkeypatch, name, content, limit, status, code
@@ -200,6 +210,169 @@ def upload_csv(client, headers, content):
     )
     assert response.status_code == 201, response.text
     return f"{API}/imports/{response.json()['import_id']}"
+
+
+def workbook_bytes(sheets):
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    for name, rows in sheets.items():
+        sheet = workbook.create_sheet(name)
+        for row in rows:
+            sheet.append(row)
+    with BytesIO() as stream:
+        workbook.save(stream)
+        return stream.getvalue()
+
+
+def test_xlsx_selected_sheet_matches_csv_analysis(api, auth):
+    client, _ = api
+    headers, _ = auth
+    columns = ("Case", "Activity", "Time", "Step", "VIP")
+    content = workbook_bytes(
+        {
+            "Архив": [columns, ("999", "Archived", datetime(2026, 12, 9), 1, False)],
+            "Заявки": [
+                columns,
+                ("001", "Created", datetime(2026, 12, 11, 10), 1, True),
+                (None,) * len(columns),
+                ("001", "Checked", "11.12.2026 10:30", 2, True),
+            ],
+        }
+    )
+    upload = client.post(
+        f"{API}/imports", headers=headers, files={"file": ("requests.XLSX", content)}
+    )
+    assert upload.status_code == 201, upload.text
+    assert upload.json()["format"] == "xlsx"
+    assert upload.json()["sheet_names"] == ["Архив", "Заявки"]
+    path = f"{API}/imports/{upload.json()['import_id']}"
+    body = {
+        "source": {"sheet_name": "Заявки"},
+        "timezone": "Europe/Moscow",
+        "mapping": {
+            **BASIC_REQUEST["mapping"],
+            "sort_order": 3,
+            "case_attributes": [4],
+        },
+        "column_types": {
+            "2": {"data_type": "datetime", "datetime_format": "%d.%m.%Y %H:%M"},
+            "4": {"data_type": "boolean"},
+        },
+    }
+    preview = client.post(f"{path}/preview", headers=headers, json=body)
+    assert preview.status_code == 200, preview.text
+    rows = preview.json()["rows"]
+    assert [row["row"] for row in rows] == [2, 4]
+    assert [row["event"]["occurred_at"] for row in rows] == [
+        "2026-12-11T07:00:00Z",
+        "2026-12-11T07:30:00Z",
+    ]
+    assert rows[0]["event"]["case_id"] == "001"
+    assert rows[1]["event"]["sort_order"] == 2
+    assert rows[0]["case_attributes"] == {"VIP": True}
+
+    archived = client.post(
+        f"{path}/preview",
+        headers=headers,
+        json={**body, "source": {"sheet_name": "Архив"}},
+    )
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["rows"][0]["event"]["case_id"] == "999"
+
+    committed = client.post(f"{path}/commit", headers=headers, json=body)
+    assert committed.status_code == 201, committed.text
+    assert committed.json()["event_count"] == 2
+    assert committed.json()["case_count"] == 1
+    repeated = client.post(f"{path}/commit", headers=headers, json=body)
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json() == committed.json()
+    changed = client.post(
+        f"{path}/commit",
+        headers=headers,
+        json={**body, "source": {"sheet_name": "Архив"}},
+    )
+    assert changed.status_code == 409, changed.text
+
+    csv_path = upload_csv(
+        client,
+        headers,
+        b"Case,Activity,Time,Step,VIP\n"
+        b"001,Created,11.12.2026 10:00,1,true\n"
+        b"001,Checked,11.12.2026 10:30,2,true\n",
+    )
+    csv_log = client.post(
+        f"{csv_path}/commit", headers=headers, json={**body, "source": {}}
+    )
+    assert csv_log.status_code == 201, csv_log.text
+    xlsx_id = committed.json()["log_id"]
+    csv_id = csv_log.json()["log_id"]
+    xlsx_graph = client.post(f"{API}/logs/{xlsx_id}/analysis", headers=headers)
+    csv_graph = client.post(f"{API}/logs/{csv_id}/analysis", headers=headers)
+    assert xlsx_graph.status_code == csv_graph.status_code == 200
+    assert xlsx_graph.json() == csv_graph.json()
+
+    listing = client.get(f"{API}/logs", headers=headers)
+    assert listing.status_code == 200, listing.text
+    assert {item["log_id"]: item["sheet_name"] for item in listing.json()["items"]} == {
+        xlsx_id: "Заявки",
+        csv_id: None,
+    }
+
+
+def test_xlsx_validation_keeps_row_numbers_and_rejects_partial_import(api, auth):
+    client, engine = api
+    headers, _ = auth
+    columns = ("Case", "Activity", "Time")
+    content = workbook_bytes(
+        {
+            "Данные": [
+                columns,
+                *[(str(i), "Created", datetime(2026, 12, 11)) for i in range(20)],
+                (None, None, None),
+                ("broken", "Created", "invalid date"),
+            ],
+            "Пустой": [columns],
+        }
+    )
+    upload = client.post(
+        f"{API}/imports", headers=headers, files={"file": ("requests.xlsx", content)}
+    )
+    assert upload.status_code == 201, upload.text
+    path = f"{API}/imports/{upload.json()['import_id']}"
+
+    for source in ({}, {"sheet_name": "Отсутствует"}, {"delimiter": ";"}):
+        for action in ("preview", "commit"):
+            response = client.post(
+                f"{path}/{action}",
+                headers=headers,
+                json={**BASIC_REQUEST, "source": source},
+            )
+            assert response.status_code == 422, response.text
+            assert response.json()["code"] == "invalid_source"
+
+    empty = client.post(
+        f"{path}/commit",
+        headers=headers,
+        json={**BASIC_REQUEST, "source": {"sheet_name": "Пустой"}},
+    )
+    assert empty.status_code == 422, empty.text
+    assert empty.json()["code"] == "empty_log"
+
+    body = {**BASIC_REQUEST, "source": {"sheet_name": "Данные"}}
+    preview = client.post(f"{path}/preview", headers=headers, json=body)
+    assert preview.status_code == 200, preview.text
+    assert len(preview.json()["rows"]) == 20
+    assert all(not row["errors"] for row in preview.json()["rows"])
+
+    rejected = client.post(f"{path}/commit", headers=headers, json=body)
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["code"] == "invalid_event_rows"
+    assert rejected.json()["errors"][0]["row"] == 23
+    assert rejected.json()["errors"][0]["column_index"] == 2
+    with Session(engine) as session:
+        assert session.exec(select(EventLog)).first() is None
+        assert session.exec(select(Case)).first() is None
+        assert session.exec(select(Event)).first() is None
 
 
 @pytest.fixture
@@ -640,7 +813,7 @@ def test_concurrent_confirmations_create_one_log(api, auth, monkeypatch):
     headers, _ = auth
     path = upload_csv(client, headers, CSV)
     barrier = Barrier(2)
-    original_parse = import_commit.parse_csv_import
+    original_parse = import_commit.parse_import
 
     def synchronized_parse(*args, **kwargs):
         parsed = original_parse(*args, **kwargs)
@@ -650,7 +823,7 @@ def test_concurrent_confirmations_create_one_log(api, auth, monkeypatch):
     def confirm():
         return client.post(f"{path}/commit", headers=headers, json=BASIC_REQUEST)
 
-    monkeypatch.setattr(import_commit, "parse_csv_import", synchronized_parse)
+    monkeypatch.setattr(import_commit, "parse_import", synchronized_parse)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(confirm)
         second = pool.submit(confirm)

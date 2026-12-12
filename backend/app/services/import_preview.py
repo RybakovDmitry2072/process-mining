@@ -1,7 +1,8 @@
 import csv
 import math
 import re
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import date, datetime, time, timezone
 from io import BytesIO, TextIOWrapper
 from itertools import islice
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -10,13 +11,16 @@ from app.api.schemas.imports_drafts import (
     CellValue,
     ColumnDataType,
     ColumnType,
+    CsvSource,
     ImportPreviewRequest,
     ImportPreviewResponse,
     PreviewColumn,
     PreviewError,
     PreviewEvent,
     PreviewRow,
+    XlsxSource,
 )
+from app.services.import_xlsx import XlsxReadError, read_xlsx_rows
 
 TIME_ROLES = ("occurred_at", "started_at", "ended_at")
 REQUIRED_ROLES = {"case_id", "activity"}
@@ -37,8 +41,12 @@ class InvalidPreview(ValueError):
         self.code = code
 
 
-def parse_datetime(value: str, fmt: str | None, zone: ZoneInfo | None) -> str:
-    if fmt is not None:
+def parse_datetime(
+    value: str | datetime, fmt: str | None, zone: ZoneInfo | None
+) -> str:
+    if isinstance(value, datetime):
+        parsed = value
+    elif fmt is not None:
         parsed = datetime.strptime(value, fmt)
     elif re.match(r"^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}", value):
         iso = value[:-1] + "+00:00" if value.endswith("Z") else value
@@ -67,22 +75,29 @@ def parse_datetime(value: str, fmt: str | None, zone: ZoneInfo | None) -> str:
     return utc.isoformat().replace("+00:00", "Z")
 
 
+def cell_text(value: object) -> str | None:
+    return None if value is None or value == "" else str(value)
+
+
 def convert_cell(
-    value: str | None,
+    value: object,
     column: PreviewColumn,
     zone: ZoneInfo | None,
     required: bool,
 ) -> CellValue:
-    if value is None or not value.strip():
+    raw_text = cell_text(value)
+    if raw_text is None or not raw_text.strip():
         if required:
             raise ValueError("Обязательное значение отсутствует.")
         return None
 
-    text = value.strip()
+    text = raw_text.strip()
     if column.data_type == "string":
-        return text if required else value
+        return text if required else raw_text
 
     if column.data_type == "integer":
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
         if not re.fullmatch(r"[+-]?[0-9]+", text):
             raise ValueError("Ожидалось целое число.")
         return int(text)
@@ -103,30 +118,68 @@ def convert_cell(
             raise ValueError("Ожидалось true, false, 0 или 1.")
         return text.lower() in {"true", "1"}
 
+    if isinstance(value, datetime):
+        return parse_datetime(value, None, zone)
+    if isinstance(value, date):
+        return parse_datetime(datetime.combine(value, time.min), None, zone)
     return parse_datetime(text, column.datetime_format, zone)
 
 
-def parse_csv_import(
-    content: bytes, request: ImportPreviewRequest, *, preview: bool
-) -> ImportPreviewResponse:
-    encoding = "utf-8-sig" if request.source.encoding == "utf-8" else "cp1251"
+def column_names(headers: Sequence[object]) -> list[str]:
+    names = [(cell_text(value) or "").strip() for value in headers]
+    if not names or not all(names) or len(set(names)) != len(names):
+        raise InvalidPreview("invalid_headers", "Проверь заголовки колонок.")
+    return names
+
+
+def read_csv_rows(
+    content: bytes, source: CsvSource, limit: int
+) -> tuple[list[str], list[tuple[int, list[str]]]]:
+    encoding = "utf-8-sig" if source.encoding == "utf-8" else "cp1251"
     try:
         with TextIOWrapper(BytesIO(content), encoding=encoding, newline="") as stream:
-            reader = csv.reader(stream, delimiter=request.source.delimiter, strict=True)
-            names = [name.strip() for name in next(reader, [])]
-            if not names or not all(names) or len(set(names)) != len(names):
-                raise InvalidPreview("invalid_headers", "Проверь заголовки колонок.")
+            reader = csv.reader(stream, delimiter=source.delimiter, strict=True)
+            names = column_names(next(reader, []))
 
             nonempty_rows = (
                 (number, cells)
                 for number, cells in enumerate(reader, 2)
                 if any(cell.strip() for cell in cells)
             )
-            limit = PREVIEW_ROWS if preview else MAX_IMPORT_ROWS + 1
-            records = list(islice(nonempty_rows, limit))
+            return names, list(islice(nonempty_rows, limit))
     except (UnicodeError, csv.Error) as error:
         raise InvalidPreview("invalid_source", "Не удалось прочитать CSV.") from error
 
+
+def parse_import(
+    content: bytes, file_format: str, request: ImportPreviewRequest, *, preview: bool
+) -> ImportPreviewResponse:
+    limit = PREVIEW_ROWS if preview else MAX_IMPORT_ROWS + 1
+    source = request.source
+    records: Sequence[tuple[int, Sequence[object]]]
+    if file_format == "csv" and isinstance(source, CsvSource):
+        names, records = read_csv_rows(content, source, limit)
+    elif file_format == "xlsx" and isinstance(source, XlsxSource):
+        try:
+            headers, records = read_xlsx_rows(content, source.sheet_name, limit)
+        except XlsxReadError as error:
+            raise InvalidPreview("invalid_source", str(error)) from error
+        names = column_names(headers)
+    else:
+        raise InvalidPreview(
+            "invalid_source", "Настройки чтения не подходят формату файла."
+        )
+
+    return normalize_import(names, records, request, preview=preview)
+
+
+def normalize_import(
+    names: list[str],
+    records: Sequence[tuple[int, Sequence[object]]],
+    request: ImportPreviewRequest,
+    *,
+    preview: bool,
+) -> ImportPreviewResponse:
     if not preview and len(records) > MAX_IMPORT_ROWS:
         raise InvalidPreview("row_limit_exceeded", "В журнале больше 20 000 записей.")
     if not preview and not records:
@@ -199,11 +252,12 @@ def parse_csv_import(
             raise InvalidPreview(
                 "invalid_source", f"В строке {row_number} больше ячеек, чем заголовков."
             )
-        values = [cell if cell != "" else None for cell in cells]
-        values.extend([None] * (len(columns) - len(values)))
-        row = PreviewRow(row=row_number, values=values)
+        padded_cells = list(cells) + [None] * (len(columns) - len(cells))
+        row = PreviewRow(
+            row=row_number, values=[cell_text(cell) for cell in padded_cells]
+        )
         if typed:
-            normalize_row(row, columns, roles, zone)
+            normalize_row(row, padded_cells, columns, roles, zone)
         rows.append(row)
 
     return ImportPreviewResponse(columns=columns, rows=rows)
@@ -211,13 +265,14 @@ def parse_csv_import(
 
 def normalize_row(
     row: PreviewRow,
+    cells: Sequence[object],
     columns: list[PreviewColumn],
     roles: dict[int, str],
     zone: ZoneInfo | None,
 ) -> None:
     typed_values: list[CellValue] = []
     errors = []
-    for value, column in zip(row.values, columns, strict=True):
+    for value, column in zip(cells, columns, strict=True):
         role = roles.get(column.index)
         try:
             converted = convert_cell(
@@ -233,7 +288,8 @@ def normalize_row(
             typed_values.append(None)
             details = {"field": role} if role is not None else {}
             message = str(error)
-            if column.data_type == "datetime" and value and value.strip():
+            text = row.values[column.index]
+            if column.data_type == "datetime" and text and text.strip():
                 message = "Некорректная дата или время."
             errors.append(
                 PreviewError(
@@ -303,9 +359,3 @@ def normalize_row(
                 if role == "event_attributes"
             }
         row.event = PreviewEvent.model_validate(event)
-
-
-def build_csv_preview(
-    content: bytes, request: ImportPreviewRequest
-) -> ImportPreviewResponse:
-    return parse_csv_import(content, request, preview=True)

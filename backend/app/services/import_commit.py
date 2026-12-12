@@ -12,7 +12,7 @@ from app.api.schemas.imports_drafts import (
     PreviewError,
 )
 from app.models import Case, Event, EventLog, ImportDraft
-from app.services.import_preview import ROLE_TYPES, InvalidPreview, parse_csv_import
+from app.services.import_preview import ROLE_TYPES, InvalidPreview, parse_import
 
 
 class InvalidEventRows(InvalidPreview):
@@ -57,21 +57,22 @@ def repeat_commit(log: EventLog, settings: Mapping[str, Any]) -> tuple[EventLog,
     return log, False
 
 
-def commit_csv_import(
+def commit_import_draft(
     session: Session, draft: ImportDraft, request: ImportCommitRequest
 ) -> tuple[EventLog, bool]:
     import_id = draft.id
+    file_format = draft.format
     options = effective_settings(request)
     committed = existing_log(session, import_id)
     if committed is not None:
         if committed.settings == options and request.column_types:
-            parse_csv_import(draft.content, request, preview=True)
+            parse_import(draft.content, file_format, request, preview=True)
         return repeat_commit(committed, options)
 
     content = draft.content
     # Release the read transaction before parsing or trying to insert this log.
     session.rollback()
-    parsed = parse_csv_import(content, request, preview=False)
+    parsed = parse_import(content, file_format, request, preview=False)
     attribute_indices = {
         parsed.columns[index].name: index for index in request.mapping.case_attributes
     }
