@@ -56,9 +56,15 @@ def build_case_checks(
     if activity is not None:
         checks.append(lambda trace: activity in trace.activities)
 
-    variant_id = filters.variant_id
-    if variant_id is not None:
-        checks.append(lambda trace: stable_id("v", trace.activities) == variant_id)
+    if filters.variant_ids is not None:
+        selected_ids = set(filters.variant_ids)
+    elif filters.variant_id is not None:
+        selected_ids = {filters.variant_id}
+    else:
+        selected_ids = None
+
+    if selected_ids is not None:
+        checks.append(lambda trace: stable_id("v", trace.activities) in selected_ids)
 
     transition = filters.transition
     if transition is not None:
@@ -184,47 +190,69 @@ def collect_analysis_stats(
     return stats
 
 
-def build_graph(stats: AnalysisStats) -> dict:
-    visible_activities = sorted(
+def collect_variant_membership(
+    routes: Iterable[tuple[str, ...]],
+) -> tuple[dict[str, set[str]], dict[Transition, set[str]]]:
+    node_variants: defaultdict[str, set[str]] = defaultdict(set)
+    edge_variants: defaultdict[Transition, set[str]] = defaultdict(set)
+
+    for activities in routes:
+        variant_id = stable_id("v", activities)
+        for activity in activities:
+            node_variants[activity].add(variant_id)
+        for edge in zip(activities, activities[1:], strict=False):
+            edge_variants[edge].add(variant_id)
+
+    return node_variants, edge_variants
+
+
+def build_graph(stats: AnalysisStats, *, include_variant_ids: bool = False) -> dict:
+    node_variants, edge_variants = (
+        collect_variant_membership(stats.variant_durations)
+        if include_variant_ids
+        else ({}, {})
+    )
+    activities = sorted(
         stats.node_events,
         key=lambda activity: (-stats.node_events[activity], activity),
-    )[:40]
-    visible_ids = {
-        activity: stable_id("a", (activity,)) for activity in visible_activities
-    }
+    )
+    node_ids = {activity: stable_id("a", (activity,)) for activity in activities}
 
-    nodes = [
-        {
-            "id": visible_ids[activity],
+    nodes = []
+    for activity in activities:
+        node = {
+            "id": node_ids[activity],
             "label": activity,
             "event_count": stats.node_events[activity],
             "case_count": stats.node_cases[activity],
         }
-        for activity in visible_activities
-    ]
+        if include_variant_ids:
+            node["variant_ids"] = sorted(node_variants[activity])
+        nodes.append(node)
 
-    visible_edges = sorted(
-        (
-            (source, target)
-            for source, target in stats.edge_intervals
-            if source in visible_ids and target in visible_ids
-        ),
+    transitions = sorted(
+        stats.edge_intervals,
         key=lambda edge: (-len(stats.edge_intervals[edge]), edge),
-    )[:80]
+    )
 
-    edges = [
-        {
-            "source": visible_ids[source],
-            "target": visible_ids[target],
-            "occurrence_count": len(stats.edge_intervals[(source, target)]),
-            "case_count": stats.edge_cases[(source, target)],
-            "median_interval_seconds": median(stats.edge_intervals[(source, target)]),
+    edges = []
+    for source, target in transitions:
+        transition = (source, target)
+        intervals = stats.edge_intervals[transition]
+        edge = {
+            "source": node_ids[source],
+            "target": node_ids[target],
+            "occurrence_count": len(intervals),
+            "case_count": stats.edge_cases[transition],
+            "median_interval_seconds": median(intervals),
         }
-        for source, target in visible_edges
-    ]
+        if include_variant_ids:
+            edge["variant_ids"] = sorted(edge_variants[transition])
+        edges.append(edge)
+
     return {
-        "total_node_count": len(stats.node_events),
-        "total_edge_count": len(stats.edge_intervals),
+        "total_node_count": len(nodes),
+        "total_edge_count": len(edges),
         "nodes": nodes,
         "edges": edges,
     }
@@ -265,6 +293,8 @@ def build_analysis(
             "case_count": stats.case_count,
             "variant_count": len(stats.variant_durations),
         },
-        "graph": build_graph(stats),
+        "graph": build_graph(
+            stats, include_variant_ids=filters.variant_ids is not None
+        ),
         "variants": build_variants(stats),
     }

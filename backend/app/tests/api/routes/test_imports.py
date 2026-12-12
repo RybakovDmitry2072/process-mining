@@ -406,6 +406,182 @@ def analysis_url(log_url):
     return f"{log_url}/analysis"
 
 
+def test_selected_variants_share_a_graph_and_case_selection(api, auth):
+    client, _ = api
+    headers, _ = auth
+    routes = {
+        "case-a": ("A", "B", "A", "B", "C"),
+        "case-b": ("A", "B", "D"),
+        "case-c": ("A", "E"),
+    }
+    records = ["case_id,activity,occurred_at"]
+    for day, (case_id, activities) in enumerate(routes.items(), start=10):
+        records.extend(
+            f"{case_id},{activity},2026-12-{day}T08:{step:02}:00Z"
+            for step, activity in enumerate(activities)
+        )
+    draft = upload_csv(client, headers, "\n".join(records).encode())
+    committed = client.post(f"{draft}/commit", headers=headers, json=BASIC_REQUEST)
+    assert committed.status_code == 201, committed.text
+    log_url = f"{API}/logs/{committed.json()['log_id']}"
+
+    full = client.post(f"{log_url}/analysis", headers=headers, json={})
+    assert full.status_code == 200, full.text
+    variants = {
+        tuple(variant["activities"]): variant["variant_id"]
+        for variant in full.json()["variants"]
+    }
+    first_id = variants[routes["case-a"]]
+    second_id = variants[routes["case-b"]]
+    choice = {"variant_ids": [first_id, second_id, first_id, "unknown"]}
+    filtered = client.post(
+        f"{log_url}/analysis", headers=headers, json={"filters": choice}
+    )
+    assert filtered.status_code == 200, filtered.text
+    data = filtered.json()
+    assert data["summary"] == {"case_count": 2, "event_count": 8, "variant_count": 2}
+    graph = data["graph"]
+    nodes = {node["label"]: node for node in graph["nodes"]}
+    labels = {node["id"]: node["label"] for node in graph["nodes"]}
+    edges = {
+        (labels[edge["source"]], labels[edge["target"]]): edge
+        for edge in graph["edges"]
+    }
+    assert set(nodes) == {"A", "B", "C", "D"}
+    assert set(edges) == {("A", "B"), ("B", "A"), ("B", "C"), ("B", "D")}
+    assert (
+        nodes["A"]["variant_ids"]
+        == nodes["B"]["variant_ids"]
+        == sorted([first_id, second_id])
+    )
+    assert nodes["C"]["variant_ids"] == edges[("B", "C")]["variant_ids"] == [first_id]
+    assert nodes["D"]["variant_ids"] == edges[("B", "D")]["variant_ids"] == [second_id]
+    assert edges[("B", "A")]["variant_ids"] == [first_id]
+    assert edges[("A", "B")]["variant_ids"] == sorted([first_id, second_id])
+    assert edges[("A", "B")]["occurrence_count"] == 3
+    assert edges[("A", "B")]["case_count"] == 2
+
+    search = client.post(
+        f"{log_url}/cases/search", headers=headers, json={"filters": choice}
+    )
+    assert search.status_code == 200, search.text
+    assert [
+        (item["case_id"], item["variant_id"]) for item in search.json()["items"]
+    ] == [("case-a", first_id), ("case-b", second_id)]
+    narrowed = {**choice, "date_from": "2026-12-11"}
+    period = client.post(
+        f"{log_url}/analysis", headers=headers, json={"filters": narrowed}
+    )
+    cases = client.post(
+        f"{log_url}/cases/search", headers=headers, json={"filters": narrowed}
+    )
+    assert period.status_code == cases.status_code == 200
+    assert period.json()["summary"] == {
+        "case_count": 1,
+        "event_count": 3,
+        "variant_count": 1,
+    }
+    assert [item["case_id"] for item in cases.json()["items"]] == ["case-b"]
+    for element in period.json()["graph"]["nodes"] + period.json()["graph"]["edges"]:
+        assert element["variant_ids"] == [second_id]
+
+
+def test_variant_selection_contract(api, auth, log_url):
+    client, _ = api
+    headers, _ = auth
+    full = client.post(f"{log_url}/analysis", headers=headers, json={})
+    assert full.status_code == 200, full.text
+    data = full.json()
+    variant_id = data["variants"][0]["variant_id"]
+    assert all(
+        "variant_ids" not in item
+        for item in data["graph"]["nodes"] + data["graph"]["edges"]
+    )
+
+    for endpoint in ("analysis", "cases/search"):
+        url = f"{log_url}/{endpoint}"
+        for filters in (
+            {"variant_id": variant_id, "variant_ids": []},
+            {"variant_ids": [" "]},
+            {"variant_ids": variant_id},
+        ):
+            error = client.post(url, headers=headers, json={"filters": filters})
+            assert error.status_code == 422, error.text
+            assert error.json()["code"] == "invalid_request"
+
+        legacy = client.post(
+            url, headers=headers, json={"filters": {"variant_id": variant_id}}
+        )
+        assert legacy.status_code == 200, legacy.text
+        empty = client.post(url, headers=headers, json={"filters": {"variant_ids": []}})
+        unknown = client.post(
+            url, headers=headers, json={"filters": {"variant_ids": ["unknown"]}}
+        )
+        assert empty.status_code == unknown.status_code == 200
+        assert empty.json() == unknown.json()
+
+        if endpoint == "analysis":
+            assert [variant["variant_id"] for variant in legacy.json()["variants"]] == [
+                variant_id
+            ]
+            assert empty.json() == {
+                "summary": {"case_count": 0, "event_count": 0, "variant_count": 0},
+                "graph": {
+                    "total_node_count": 0,
+                    "total_edge_count": 0,
+                    "nodes": [],
+                    "edges": [],
+                },
+                "variants": [],
+            }
+        else:
+            assert [item["variant_id"] for item in legacy.json()["items"]] == [
+                variant_id
+            ]
+            assert empty.json() == {"items": [], "page": 1, "page_size": 20, "total": 0}
+
+
+def test_analysis_returns_every_node_and_transition(api, auth):
+    client, _ = api
+    headers, _ = auth
+    forward = [f"Step-{index:02}" for index in range(42)]
+    backward = forward[::-1]
+    records = ["case_id,activity,occurred_at"]
+    for case_id, activities in (("forward", forward), ("backward", backward)):
+        records.extend(
+            f"{case_id},{activity},2026-12-10T08:{minute:02}:00Z"
+            for minute, activity in enumerate(activities)
+        )
+    draft = upload_csv(client, headers, "\n".join(records).encode())
+    committed = client.post(f"{draft}/commit", headers=headers, json=BASIC_REQUEST)
+    assert committed.status_code == 201, committed.text
+    url = f"{API}/logs/{committed.json()['log_id']}/analysis"
+
+    response = client.post(url, headers=headers, json={})
+    assert response.status_code == 200, response.text
+    full = response.json()
+    routes = {
+        tuple(variant["activities"]): variant["variant_id"]
+        for variant in full["variants"]
+    }
+    chosen = client.post(
+        url, headers=headers, json={"filters": {"variant_ids": list(routes.values())}}
+    )
+    assert chosen.status_code == 200, chosen.text
+
+    expected_edges = set(zip(forward, forward[1:], strict=False)) | set(
+        zip(backward, backward[1:], strict=False)
+    )
+    for graph in (full["graph"], chosen.json()["graph"]):
+        assert graph["total_node_count"] == len(graph["nodes"]) == 42
+        assert graph["total_edge_count"] == len(graph["edges"]) == 82
+        labels = {node["id"]: node["label"] for node in graph["nodes"]}
+        assert set(labels.values()) == set(forward)
+        assert {
+            (labels[edge["source"]], labels[edge["target"]]) for edge in graph["edges"]
+        } == expected_edges
+
+
 def test_extended_case_filters_agree_between_graph_and_search(api, auth):
     client, _ = api
     headers, _ = auth

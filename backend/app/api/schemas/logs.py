@@ -38,6 +38,7 @@ class AnalysisFilters(BaseModel):
     date_to: date | None = None
     activity: NonBlankString | None = None
     variant_id: NonBlankString | None = None
+    variant_ids: list[NonBlankString] | None = None
     transition: TransitionFilter | None = None
     case_attribute: CaseAttributeFilter | None = None
     activity_repetition: ActivityRepetitionFilter | None = None
@@ -45,7 +46,9 @@ class AnalysisFilters(BaseModel):
     max_duration_seconds: DurationSeconds | None = None
 
     @model_validator(mode="after")
-    def validate_ranges(self) -> "AnalysisFilters":
+    def validate_filter_combinations(self) -> "AnalysisFilters":
+        if self.variant_id is not None and self.variant_ids is not None:
+            raise ValueError("Укажи либо variant_id, либо variant_ids.")
         if (
             self.date_from is not None
             and self.date_to is not None
