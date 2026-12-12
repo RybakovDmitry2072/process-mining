@@ -1,12 +1,14 @@
 import hashlib
 import json
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from statistics import median
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from app.api.schemas.imports_drafts import CellValue
 from app.api.schemas.logs import AnalysisFilters
 from app.models import Event
 
@@ -20,9 +22,16 @@ def stable_id(prefix: str, activities: tuple[str, ...]) -> str:
 class CaseTrace:
     activities: tuple[str, ...]
     first_event_at: datetime
+    last_event_at: datetime
+    attributes: Mapping[str, CellValue]
+
+    @property
+    def observed_duration_seconds(self) -> float:
+        return (self.last_event_at - self.first_event_at).total_seconds()
 
 
 CaseCheck = Callable[[CaseTrace], bool]
+CaseAttributes = Mapping[UUID, Mapping[str, CellValue]]
 Transition = tuple[str, str]
 
 
@@ -77,6 +86,40 @@ def build_case_checks(
 
         checks.append(starts_in_period)
 
+    case_attribute = filters.case_attribute
+    if case_attribute is not None:
+        attribute_name = case_attribute.name
+        expected_value = case_attribute.value
+
+        def has_attribute(trace: CaseTrace) -> bool:
+            actual_value = trace.attributes.get(attribute_name)
+            # Python compares True to 1 and False to 0. Keep JSON booleans distinct.
+            return actual_value == expected_value and (
+                isinstance(actual_value, bool) == isinstance(expected_value, bool)
+            )
+
+        checks.append(has_attribute)
+
+    repetition = filters.activity_repetition
+    if repetition is not None:
+        repeated_activity = repetition.activity
+        min_count = repetition.min_count
+        checks.append(
+            lambda trace: trace.activities.count(repeated_activity) >= min_count
+        )
+
+    min_duration = filters.min_duration_seconds
+    max_duration = filters.max_duration_seconds
+    if min_duration is not None or max_duration is not None:
+
+        def has_duration(trace: CaseTrace) -> bool:
+            duration = trace.observed_duration_seconds
+            return (min_duration is None or duration >= min_duration) and (
+                max_duration is None or duration <= max_duration
+            )
+
+        checks.append(has_duration)
+
     return checks
 
 
@@ -94,16 +137,23 @@ def iter_filtered_cases(
     *,
     filters: AnalysisFilters,
     journal_timezone: ZoneInfo,
+    case_attributes: CaseAttributes | None = None,
 ) -> Iterator[tuple[CaseTrace, list[Event]]]:
-    events_by_case = defaultdict(list)
+    events_by_case: defaultdict[UUID, list[Event]] = defaultdict(list)
     for event in events:
         events_by_case[event.case_ref].append(event)
 
     checks = build_case_checks(filters, journal_timezone)
-    for case_events in events_by_case.values():
+    attributes_by_id = case_attributes or {}
+    for case_ref, case_events in events_by_case.items():
         case_events.sort(key=event_order_key)
         activities = tuple(event.activity for event in case_events)
-        trace = CaseTrace(activities, case_events[0].occurred_at)
+        trace = CaseTrace(
+            activities=activities,
+            first_event_at=case_events[0].occurred_at,
+            last_event_at=case_events[-1].occurred_at,
+            attributes=attributes_by_id.get(case_ref, {}),
+        )
         if all(check(trace) for check in checks):
             yield trace, case_events
 
@@ -118,8 +168,9 @@ def collect_analysis_stats(
         stats.node_events.update(trace.activities)
         stats.node_cases.update(set(trace.activities))
 
-        duration = (case_events[-1].occurred_at - trace.first_event_at).total_seconds()
-        stats.variant_durations.setdefault(trace.activities, []).append(duration)
+        stats.variant_durations.setdefault(trace.activities, []).append(
+            trace.observed_duration_seconds
+        )
 
         case_edges = set()
         for previous, current in zip(case_events, case_events[1:], strict=False):
@@ -199,9 +250,13 @@ def build_analysis(
     *,
     filters: AnalysisFilters,
     journal_timezone: ZoneInfo,
+    case_attributes: CaseAttributes | None = None,
 ) -> dict:
     cases = iter_filtered_cases(
-        events, filters=filters, journal_timezone=journal_timezone
+        events,
+        filters=filters,
+        journal_timezone=journal_timezone,
+        case_attributes=case_attributes,
     )
     stats = collect_analysis_stats(cases)
     return {

@@ -406,6 +406,104 @@ def analysis_url(log_url):
     return f"{log_url}/analysis"
 
 
+def test_extended_case_filters_agree_between_graph_and_search(api, auth):
+    client, _ = api
+    headers, _ = auth
+    content = (
+        "case_id,activity,occurred_at,channel,vip\n"
+        "ORD-101,Создан,2026-12-10T09:00:00Z,Сайт,false\n"
+        "ORD-101,Проверен,2026-12-10T09:30:00Z,Сайт,false\n"
+        "ORD-101,На доработке,2026-12-10T09:40:00Z,Сайт,false\n"
+        "ORD-101,Проверен,2026-12-10T10:00:00Z,Сайт,false\n"
+        "ORD-101,Оплачен,2026-12-10T10:10:00Z,Сайт,false\n"
+        "ORD-102,Создан,2026-12-10T10:00:00Z,Приложение,true\n"
+        "ORD-102,Проверен,2026-12-10T10:10:00Z,Приложение,true\n"
+        "ORD-102,Проверен,2026-12-10T10:19:00Z,Приложение,true\n"
+        "ORD-102,Оплачен,2026-12-10T10:20:00Z,Приложение,true\n"
+        "ORD-103,Создан,2026-12-10T11:00:00Z,Сайт,\n"
+        "ORD-103,Отменён,2026-12-10T11:30:00Z,Сайт,\n"
+    ).encode()
+    draft = upload_csv(client, headers, content)
+    committed = client.post(
+        f"{draft}/commit",
+        headers=headers,
+        json={
+            **BASIC_REQUEST,
+            "mapping": {**BASIC_REQUEST["mapping"], "case_attributes": [3, 4]},
+            "column_types": {"4": {"data_type": "boolean"}},
+        },
+    )
+    assert committed.status_code == 201, committed.text
+    log_url = f"{API}/logs/{committed.json()['log_id']}"
+
+    channel = {"case_attribute": {"name": "channel", "value": "Приложение"}}
+    repetition = {"activity_repetition": {"activity": "Проверен", "min_count": 2}}
+    for filters, expected in (
+        (channel, [("ORD-102", 4, 1200)]),
+        (repetition, [("ORD-101", 5, 4200), ("ORD-102", 4, 1200)]),
+        ({"min_duration_seconds": 3600}, [("ORD-101", 5, 4200)]),
+        ({"max_duration_seconds": 1200}, [("ORD-102", 4, 1200)]),
+        (
+            {"min_duration_seconds": 1200, "max_duration_seconds": 1200},
+            [("ORD-102", 4, 1200)],
+        ),
+        (
+            {
+                **channel,
+                **repetition,
+                "activity": "Создан",
+                "max_duration_seconds": 1200,
+            },
+            [("ORD-102", 4, 1200)],
+        ),
+        ({**channel, **repetition, "min_duration_seconds": 3600}, []),
+        ({"case_attribute": {"name": "vip", "value": True}}, [("ORD-102", 4, 1200)]),
+        ({"case_attribute": {"name": "vip", "value": 1}}, []),
+        ({"case_attribute": {"name": "missing", "value": "Сайт"}}, []),
+    ):
+        search = client.post(
+            f"{log_url}/cases/search", headers=headers, json={"filters": filters}
+        )
+        graph = client.post(
+            f"{log_url}/analysis", headers=headers, json={"filters": filters}
+        )
+        assert search.status_code == 200, search.text
+        assert graph.status_code == 200, graph.text
+        items = search.json()["items"]
+        assert [
+            (item["case_id"], item["event_count"], item["observed_duration_seconds"])
+            for item in items
+        ] == expected, filters
+        data = graph.json()
+        assert search.json()["total"] == data["summary"]["case_count"] == len(expected)
+        assert data["summary"]["event_count"] == sum(item[1] for item in expected)
+        assert {variant["variant_id"] for variant in data["variants"]} == {
+            item["variant_id"] for item in items
+        }
+
+
+def test_extended_case_filters_reject_invalid_values(api, auth, log_url):
+    client, _ = api
+    headers, _ = auth
+    invalid_filters = (
+        {"case_attribute": {"name": " ", "value": "Сайт"}},
+        {"case_attribute": {"name": "channel", "value": []}},
+        {"activity_repetition": {"activity": "Проверен", "min_count": 0}},
+        {"activity_repetition": {"activity": "Проверен", "min_count": 1.5}},
+        {"min_duration_seconds": -1},
+        {"max_duration_seconds": True},
+        {"min_duration_seconds": "1200"},
+        {"min_duration_seconds": 1201, "max_duration_seconds": 1200},
+    )
+    for endpoint in ("analysis", "cases/search"):
+        for filters in invalid_filters:
+            response = client.post(
+                f"{log_url}/{endpoint}", headers=headers, json={"filters": filters}
+            )
+            assert response.status_code == 422, (filters, response.text)
+            assert response.json()["code"] == "invalid_request"
+
+
 def test_case_search_filters_and_paginates_whole_cases(api, auth, log_url):
     client, _ = api
     headers, _ = auth
