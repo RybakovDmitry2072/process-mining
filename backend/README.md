@@ -1,5 +1,7 @@
 # FastAPI Project - Backend
 
+The [Swagger demo](../docs/demo/SWAGGER.md) covers CSV and XLSX import, process graphs, filters, and case timelines on a fresh SQLite database.
+
 ## Requirements
 
 * [Docker](https://www.docker.com/).
