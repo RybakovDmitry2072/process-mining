@@ -1,6 +1,20 @@
-# FastAPI Project - Frontend
+# Diplom Process Mining — фронтенд
 
-The frontend is built with [Vite](https://vitejs.dev/), [React](https://reactjs.org/), [TypeScript](https://www.typescriptlang.org/), [TanStack Query](https://tanstack.com/query), [TanStack Router](https://tanstack.com/router) and [Chakra UI](https://chakra-ui.com/).
+## Стек фронтенда
+
+| Часть фронтенда | Стек | Состояние |
+| --- | --- | --- |
+| Основа приложения | React 19 + TypeScript + Vite | Подключено |
+| UI и общая тема | Chakra UI 3 | Подключено |
+| Маршрутизация | TanStack Router | Подключено |
+| Запросы к FastAPI и кеш | TanStack Query + клиент OpenAPI (`@hey-api/openapi-ts`, Axios) | Подключено. Главная загружает список через `GET /api/v1/logs` |
+| Формы импорта и сопоставления колонок | React Hook Form | Подключено. Форму импорта нужно реализовать |
+| Интерактивная карта процесса | React Flow (`@xyflow/react`) | Запланировано |
+| Автоматическая раскладка графа | ELK.js (`elkjs`) | Запланировано |
+| Сквозные тесты | Playwright | Подключено. Сценарии импорта и анализа нужно добавить вместе с экранами |
+| Линтинг и форматирование | Biome | Подключено |
+
+FastAPI строит граф для выбранного журнала и фильтров. ELK.js рассчитывает расположение узлов, а React Flow отображает карту и обрабатывает выбор узлов и переходов.
 
 ## Frontend development
 

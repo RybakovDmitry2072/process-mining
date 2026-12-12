@@ -3,114 +3,77 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { ItemsReadItemsData, ItemsReadItemsResponse, ItemsCreateItemData, ItemsCreateItemResponse, ItemsReadItemData, ItemsReadItemResponse, ItemsUpdateItemData, ItemsUpdateItemResponse, ItemsDeleteItemData, ItemsDeleteItemResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
+import type { ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
 
-export class ItemsService {
+export class ImportsService {
     /**
-     * Read Items
-     * Retrieve items.
+     * Preview Import
      * @param data The data for the request.
-     * @param data.skip
-     * @param data.limit
-     * @returns ItemsPublic Successful Response
-     * @throws ApiError
-     */
-    public static readItems(data: ItemsReadItemsData = {}): CancelablePromise<ItemsReadItemsResponse> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/api/v1/items/',
-            query: {
-                skip: data.skip,
-                limit: data.limit
-            },
-            errors: {
-                422: 'Validation Error'
-            }
-        });
-    }
-    
-    /**
-     * Create Item
-     * Create new item.
-     * @param data The data for the request.
+     * @param data.importId
      * @param data.requestBody
-     * @returns ItemPublic Successful Response
+     * @returns ImportPreviewResponse Successful Response
      * @throws ApiError
      */
-    public static createItem(data: ItemsCreateItemData): CancelablePromise<ItemsCreateItemResponse> {
+    public static previewImport(data: ImportsPreviewImportData): CancelablePromise<ImportsPreviewImportResponse> {
         return __request(OpenAPI, {
             method: 'POST',
-            url: '/api/v1/items/',
+            url: '/api/v1/imports/{import_id}/preview',
+            path: {
+                import_id: data.importId
+            },
             body: data.requestBody,
             mediaType: 'application/json',
             errors: {
-                422: 'Validation Error'
+                404: 'Not Found',
+                409: 'Conflict',
+                422: 'Unprocessable Entity'
             }
         });
     }
     
     /**
-     * Read Item
-     * Get item by ID.
+     * Commit Import
      * @param data The data for the request.
-     * @param data.id
-     * @returns ItemPublic Successful Response
-     * @throws ApiError
-     */
-    public static readItem(data: ItemsReadItemData): CancelablePromise<ItemsReadItemResponse> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/api/v1/items/{id}',
-            path: {
-                id: data.id
-            },
-            errors: {
-                422: 'Validation Error'
-            }
-        });
-    }
-    
-    /**
-     * Update Item
-     * Update an item.
-     * @param data The data for the request.
-     * @param data.id
+     * @param data.importId
      * @param data.requestBody
-     * @returns ItemPublic Successful Response
+     * @returns ImportCommitResponse OK
+     * @returns ImportCommitResponse Successful Response
      * @throws ApiError
      */
-    public static updateItem(data: ItemsUpdateItemData): CancelablePromise<ItemsUpdateItemResponse> {
+    public static commitImport(data: ImportsCommitImportData): CancelablePromise<ImportsCommitImportResponse> {
         return __request(OpenAPI, {
-            method: 'PUT',
-            url: '/api/v1/items/{id}',
+            method: 'POST',
+            url: '/api/v1/imports/{import_id}/commit',
             path: {
-                id: data.id
+                import_id: data.importId
             },
             body: data.requestBody,
             mediaType: 'application/json',
             errors: {
-                422: 'Validation Error'
+                404: 'Not Found',
+                409: 'Conflict',
+                422: 'Unprocessable Entity'
             }
         });
     }
     
     /**
-     * Delete Item
-     * Delete an item.
+     * Upload Import
      * @param data The data for the request.
-     * @param data.id
-     * @returns Message Successful Response
+     * @param data.formData
+     * @returns ImportUploadResponse Successful Response
      * @throws ApiError
      */
-    public static deleteItem(data: ItemsDeleteItemData): CancelablePromise<ItemsDeleteItemResponse> {
+    public static uploadImport(data: ImportsUploadImportData): CancelablePromise<ImportsUploadImportResponse> {
         return __request(OpenAPI, {
-            method: 'DELETE',
-            url: '/api/v1/items/{id}',
-            path: {
-                id: data.id
-            },
+            method: 'POST',
+            url: '/api/v1/imports',
+            formData: data.formData,
+            mediaType: 'multipart/form-data',
             errors: {
-                422: 'Validation Error'
+                413: 'Request Entity Too Large',
+                415: 'Unsupported Media Type',
+                422: 'Unprocessable Entity'
             }
         });
     }
@@ -205,6 +168,123 @@ export class LoginService {
             url: '/api/v1/password-recovery-html-content/{email}',
             path: {
                 email: data.email
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+}
+
+export class LogsService {
+    /**
+     * List Logs
+     * @param data The data for the request.
+     * @param data.page
+     * @param data.pageSize
+     * @returns LogListResponse Successful Response
+     * @throws ApiError
+     */
+    public static listLogs(data: LogsListLogsData = {}): CancelablePromise<LogsListLogsResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/logs',
+            query: {
+                page: data.page,
+                page_size: data.pageSize
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Analyze Log
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.requestBody
+     * @returns unknown Successful Response
+     * @throws ApiError
+     */
+    public static analyzeLog(data: LogsAnalyzeLogData): CancelablePromise<LogsAnalyzeLogResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/logs/{log_id}/analysis',
+            path: {
+                log_id: data.logId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Search Variants
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.requestBody
+     * @returns VariantSearchResponse Successful Response
+     * @throws ApiError
+     */
+    public static searchVariants(data: LogsSearchVariantsData): CancelablePromise<LogsSearchVariantsResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/logs/{log_id}/variants/search',
+            path: {
+                log_id: data.logId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Search Cases
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.requestBody
+     * @returns CaseSearchResponse Successful Response
+     * @throws ApiError
+     */
+    public static searchCases(data: LogsSearchCasesData): CancelablePromise<LogsSearchCasesResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/logs/{log_id}/cases/search',
+            path: {
+                log_id: data.logId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Get Case Timeline
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.caseId
+     * @returns CaseTimelineResponse Successful Response
+     * @throws ApiError
+     */
+    public static getCaseTimeline(data: LogsGetCaseTimelineData): CancelablePromise<LogsGetCaseTimelineResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/logs/{log_id}/case',
+            path: {
+                log_id: data.logId
+            },
+            query: {
+                case_id: data.caseId
             },
             errors: {
                 422: 'Validation Error'
