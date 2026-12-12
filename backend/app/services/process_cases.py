@@ -12,6 +12,7 @@ from app.api.schemas.logs import (
     CaseTimelineResponse,
 )
 from app.models import Case, Event, EventLog
+from app.services.event_logs import load_filter_attributes
 from app.services.process_analysis import (
     CaseTrace,
     event_order_key,
@@ -23,16 +24,13 @@ from app.services.process_analysis import (
 def summarize_case(
     case_id: str, trace: CaseTrace, events: Sequence[Event]
 ) -> CaseSearchItem:
-    last_event_at = events[-1].occurred_at
     return CaseSearchItem(
         case_id=case_id,
         variant_id=stable_id("v", trace.activities),
         first_event_at=trace.first_event_at,
-        last_event_at=last_event_at,
+        last_event_at=trace.last_event_at,
         event_count=len(events),
-        observed_duration_seconds=(
-            last_event_at - trace.first_event_at
-        ).total_seconds(),
+        observed_duration_seconds=trace.observed_duration_seconds,
     )
 
 
@@ -48,6 +46,7 @@ def search_log_cases(
         events_in_log,
         filters=request.filters,
         journal_timezone=ZoneInfo(log.settings["timezone"]),
+        case_attributes=load_filter_attributes(session, log.id, request.filters),
     )
 
     items = [

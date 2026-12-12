@@ -6,7 +6,7 @@ from sqlmodel import Session, select
 
 from app.api.schemas.logs import AnalysisFilters, LogListItem, LogListResponse
 from app.models import Case, Event, EventLog, ImportDraft
-from app.services.process_analysis import build_analysis
+from app.services.process_analysis import CaseAttributes, build_analysis
 
 
 def get_owned_log(session: Session, log_id: UUID, owner_id: UUID) -> EventLog | None:
@@ -80,10 +80,23 @@ def list_owned_logs(
     )
 
 
+def load_filter_attributes(
+    session: Session, log_id: UUID, filters: AnalysisFilters
+) -> CaseAttributes:
+    if filters.case_attribute is None:
+        return {}
+
+    rows = session.exec(select(Case.id, Case.attributes).where(Case.log_id == log_id))
+    return dict(rows.all())
+
+
 def analyze_event_log(
     session: Session, log: EventLog, filters: AnalysisFilters
 ) -> dict:
     events = session.exec(select(Event).join(Case).where(Case.log_id == log.id)).all()
     return build_analysis(
-        events, filters=filters, journal_timezone=ZoneInfo(log.settings["timezone"])
+        events,
+        filters=filters,
+        journal_timezone=ZoneInfo(log.settings["timezone"]),
+        case_attributes=load_filter_attributes(session, log.id, filters),
     )

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.api.schemas.imports_drafts import CellValue
 
 NonBlankString = Annotated[str, Field(pattern=r"\S")]
+DurationSeconds = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
 
 
 class TransitionFilter(BaseModel):
@@ -14,6 +15,20 @@ class TransitionFilter(BaseModel):
 
     from_activity: NonBlankString
     to_activity: NonBlankString
+
+
+class CaseAttributeFilter(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    name: NonBlankString
+    value: str | int | float | bool
+
+
+class ActivityRepetitionFilter(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    activity: NonBlankString
+    min_count: int = Field(ge=1)
 
 
 class AnalysisFilters(BaseModel):
@@ -24,15 +39,27 @@ class AnalysisFilters(BaseModel):
     activity: NonBlankString | None = None
     variant_id: NonBlankString | None = None
     transition: TransitionFilter | None = None
+    case_attribute: CaseAttributeFilter | None = None
+    activity_repetition: ActivityRepetitionFilter | None = None
+    min_duration_seconds: DurationSeconds | None = None
+    max_duration_seconds: DurationSeconds | None = None
 
     @model_validator(mode="after")
-    def validate_date_range(self) -> "AnalysisFilters":
+    def validate_ranges(self) -> "AnalysisFilters":
         if (
             self.date_from is not None
             and self.date_to is not None
             and self.date_from > self.date_to
         ):
             raise ValueError("date_from должна быть не позже date_to.")
+        if (
+            self.min_duration_seconds is not None
+            and self.max_duration_seconds is not None
+            and self.min_duration_seconds > self.max_duration_seconds
+        ):
+            raise ValueError(
+                "min_duration_seconds не может превышать max_duration_seconds."
+            )
         return self
 
 
