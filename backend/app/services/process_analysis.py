@@ -9,7 +9,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from app.api.schemas.imports_drafts import CellValue
-from app.api.schemas.logs import AnalysisFilters
+from app.api.schemas.logs import AnalysisFilters, VariantItem
 from app.models import Event
 
 
@@ -258,19 +258,17 @@ def build_graph(stats: AnalysisStats, *, include_variant_ids: bool = False) -> d
     }
 
 
-def build_variants(stats: AnalysisStats) -> list[dict]:
-    variants = [
-        {
-            "variant_id": stable_id("v", activities),
-            "activities": list(activities),
-            "case_count": len(durations),
-            "case_share": len(durations) / stats.case_count,
-            "median_observed_duration_seconds": median(durations),
-        }
-        for activities, durations in stats.variant_durations.items()
-    ]
-    variants.sort(key=lambda variant: (-variant["case_count"], variant["variant_id"]))
-    return variants
+def iter_variant_items(
+    variant_durations: Mapping[tuple[str, ...], list[float]], case_count: int
+) -> Iterator[VariantItem]:
+    for activities, durations in variant_durations.items():
+        yield VariantItem(
+            variant_id=stable_id("v", activities),
+            activities=list(activities),
+            case_count=len(durations),
+            case_share=len(durations) / case_count,
+            median_observed_duration_seconds=median(durations),
+        )
 
 
 def build_analysis(
@@ -279,6 +277,7 @@ def build_analysis(
     filters: AnalysisFilters,
     journal_timezone: ZoneInfo,
     case_attributes: CaseAttributes | None = None,
+    include_variants: bool = True,
 ) -> dict:
     cases = iter_filtered_cases(
         events,
@@ -287,7 +286,7 @@ def build_analysis(
         case_attributes=case_attributes,
     )
     stats = collect_analysis_stats(cases)
-    return {
+    result = {
         "summary": {
             "event_count": stats.event_count,
             "case_count": stats.case_count,
@@ -296,5 +295,11 @@ def build_analysis(
         "graph": build_graph(
             stats, include_variant_ids=filters.variant_ids is not None
         ),
-        "variants": build_variants(stats),
     }
+    if include_variants:
+        variants = sorted(
+            iter_variant_items(stats.variant_durations, stats.case_count),
+            key=lambda variant: (-variant.case_count, variant.variant_id),
+        )
+        result["variants"] = [variant.model_dump() for variant in variants]
+    return result

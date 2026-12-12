@@ -1,13 +1,15 @@
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.api.schemas.imports_drafts import CellValue
 
 NonBlankString = Annotated[str, Field(pattern=r"\S")]
 DurationSeconds = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
+CaseCount = Annotated[int, Field(strict=True, ge=0)]
+CaseShare = Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)]
 
 
 class TransitionFilter(BaseModel):
@@ -66,10 +68,63 @@ class AnalysisFilters(BaseModel):
         return self
 
 
-class AnalysisRequest(BaseModel):
+class FilteredLogRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     filters: AnalysisFilters = Field(default_factory=AnalysisFilters)
+
+
+class AnalysisRequest(FilteredLogRequest):
+    include_variants: StrictBool = True
+
+
+class VariantFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_case_count: CaseCount | None = None
+    max_case_count: CaseCount | None = None
+    min_case_share: CaseShare | None = None
+    max_case_share: CaseShare | None = None
+    min_median_duration_seconds: DurationSeconds | None = None
+    max_median_duration_seconds: DurationSeconds | None = None
+
+    @model_validator(mode="after")
+    def validate_ranges(self) -> "VariantFilters":
+        for field in ("case_count", "case_share", "median_duration_seconds"):
+            minimum = getattr(self, f"min_{field}")
+            maximum = getattr(self, f"max_{field}")
+            if minimum is not None and maximum is not None and minimum > maximum:
+                raise ValueError(f"min_{field} не может превышать max_{field}.")
+        return self
+
+
+class VariantSearchRequest(FilteredLogRequest):
+    variant_filters: VariantFilters = Field(default_factory=VariantFilters)
+    sort_by: Literal["case_count", "median_observed_duration_seconds"] = "case_count"
+    sort_order: Literal["asc", "desc"] = "desc"
+    page: int = Field(default=1, ge=1, strict=True)
+    page_size: int = Field(default=20, ge=1, le=100, strict=True)
+
+
+class VariantItem(BaseModel):
+    variant_id: str
+    activities: list[str]
+    case_count: int
+    case_share: float
+    median_observed_duration_seconds: float
+
+
+class VariantSearchSummary(BaseModel):
+    case_count: int
+    variant_count: int
+
+
+class VariantSearchResponse(BaseModel):
+    summary: VariantSearchSummary
+    items: list[VariantItem]
+    page: int
+    page_size: int
+    total: int
 
 
 class LogListItem(BaseModel):
@@ -91,7 +146,7 @@ class LogListResponse(BaseModel):
     total: int
 
 
-class CaseSearchRequest(AnalysisRequest):
+class CaseSearchRequest(FilteredLogRequest):
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
 

@@ -7,14 +7,20 @@ from fastapi.responses import JSONResponse
 from app.api.deps import CurrentUser, SessionDep
 from app.api.route_support import LogsRoute, not_found
 from app.api.schemas.logs import (
-    AnalysisFilters,
     AnalysisRequest,
     CaseSearchRequest,
     CaseSearchResponse,
     CaseTimelineResponse,
     LogListResponse,
+    VariantSearchRequest,
+    VariantSearchResponse,
 )
-from app.services.event_logs import analyze_event_log, get_owned_log, list_owned_logs
+from app.services.event_logs import (
+    analyze_event_log,
+    get_owned_log,
+    list_owned_logs,
+    search_event_log_variants,
+)
 from app.services.process_cases import load_case_timeline, search_log_cases
 
 router = APIRouter(prefix="/logs", tags=["logs"], route_class=LogsRoute)
@@ -41,8 +47,24 @@ def analyze_log(
     if log is None:
         return not_found("Журнал не найден.")
 
-    filters = body.filters if body is not None else AnalysisFilters()
-    return analyze_event_log(session, log, filters)
+    request = body or AnalysisRequest()
+    return analyze_event_log(
+        session, log, request.filters, include_variants=request.include_variants
+    )
+
+
+@router.post("/{log_id}/variants/search", response_model=VariantSearchResponse)
+def search_variants(
+    log_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+    body: VariantSearchRequest | None = None,
+) -> VariantSearchResponse | JSONResponse:
+    log = get_owned_log(session, log_id, current_user.id)
+    if log is None:
+        return not_found("Журнал не найден.")
+
+    return search_event_log_variants(session, log, body or VariantSearchRequest())
 
 
 @router.post("/{log_id}/cases/search", response_model=CaseSearchResponse)

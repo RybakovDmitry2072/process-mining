@@ -406,6 +406,148 @@ def analysis_url(log_url):
     return f"{log_url}/analysis"
 
 
+def test_variant_search_filters_and_paginates_with_fixed_share_denominator(api, auth):
+    client, _ = api
+    headers, _ = auth
+    records = ["case_id,activity,occurred_at"]
+    for action, durations in {
+        "B": [10, 20, 30, 40],
+        "C": [10, 30],
+        "D": [60],
+        "E": [60],
+    }.items():
+        for index, minutes in enumerate(durations):
+            case_id = f"{action}-{index}"
+            records.extend(
+                (
+                    f"{case_id},A,2026-12-11T08:00:00Z",
+                    f"{case_id},{action},2026-12-11T{8 + minutes // 60:02}:{minutes % 60:02}:00Z",
+                )
+            )
+    records.extend(("old,A,2026-12-10T08:00:00Z", "old,Z,2026-12-10T09:00:00Z"))
+    draft = upload_csv(client, headers, "\n".join(records).encode())
+    committed = client.post(f"{draft}/commit", headers=headers, json=BASIC_REQUEST)
+    assert committed.status_code == 201, committed.text
+    url = f"{API}/logs/{committed.json()['log_id']}"
+    filters = {"date_from": "2026-12-11"}
+
+    full = client.post(f"{url}/analysis", headers=headers, json={"filters": filters})
+    assert full.status_code == 200, full.text
+    all_variants = full.json()["variants"]
+    default = client.post(
+        f"{url}/variants/search", headers=headers, json={"filters": filters}
+    )
+    assert default.status_code == 200, default.text
+    assert default.json()["items"] == all_variants
+    assert default.json()["summary"] == {"case_count": 8, "variant_count": 4}
+
+    criteria = {
+        "filters": filters,
+        "variant_filters": {"max_case_share": 0.25, "max_case_count": 2},
+        "sort_by": "median_observed_duration_seconds",
+        "sort_order": "asc",
+        "page_size": 1,
+    }
+    expected = [item for item in all_variants if item["activities"][-1] == "C"]
+    expected += sorted(
+        (item for item in all_variants if item["activities"][-1] in {"D", "E"}),
+        key=lambda item: item["variant_id"],
+    )
+    for page in range(1, 5):
+        response = client.post(
+            f"{url}/variants/search", headers=headers, json={**criteria, "page": page}
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["summary"] == {"case_count": 8, "variant_count": 4}
+        assert (data["total"], data["page"], data["page_size"]) == (3, page, 1)
+        assert data["items"] == expected[page - 1 : page]
+    assert [item["case_share"] for item in expected] == [0.25, 0.125, 0.125]
+
+    exact = client.post(
+        f"{url}/variants/search",
+        headers=headers,
+        json={
+            "filters": filters,
+            "variant_filters": {
+                "min_case_count": 1,
+                "min_case_share": 0.125,
+                "min_median_duration_seconds": 3600,
+                "max_median_duration_seconds": 3600,
+            },
+        },
+    )
+    assert exact.status_code == 200, exact.text
+    assert exact.json()["items"] == expected[1:]
+
+    empty = client.post(
+        f"{url}/variants/search",
+        headers=headers,
+        json={"filters": {"activity": "absent"}},
+    )
+    assert empty.status_code == 200, empty.text
+    assert empty.json() == {
+        "summary": {"case_count": 0, "variant_count": 0},
+        "items": [],
+        "page": 1,
+        "page_size": 20,
+        "total": 0,
+    }
+
+
+def test_variant_search_rejects_invalid_requests(api, auth, log_url):
+    client, _ = api
+    headers, _ = auth
+    for body in (
+        {"variant_filters": {"min_case_count": 2, "max_case_count": 1}},
+        {"variant_filters": {"max_case_share": 1.01}},
+        {"variant_filters": {"min_case_share": 0.5, "max_case_share": 0.2}},
+        {
+            "variant_filters": {
+                "min_median_duration_seconds": 10,
+                "max_median_duration_seconds": 5,
+            }
+        },
+        {"variant_filters": {"min_case_count": True}},
+        {"variant_filters": {"typo": 5}},
+        {"sort_by": "case_share"},
+        {"sort_order": "newest"},
+        {"page": 0},
+        {"page_size": 101},
+    ):
+        response = client.post(f"{log_url}/variants/search", headers=headers, json=body)
+        assert response.status_code == 422, (body, response.text)
+        assert response.json()["code"] == "invalid_request"
+
+
+def test_analysis_can_omit_variants_without_changing_selected_graph(api, auth, log_url):
+    client, _ = api
+    headers, _ = auth
+    listed = client.post(f"{log_url}/variants/search", headers=headers)
+    assert listed.status_code == 200, listed.text
+    variant_id = listed.json()["items"][0]["variant_id"]
+    selection = {"filters": {"variant_ids": [variant_id]}}
+
+    full = client.post(f"{log_url}/analysis", headers=headers, json=selection)
+    compact = client.post(
+        f"{log_url}/analysis",
+        headers=headers,
+        json={**selection, "include_variants": False},
+    )
+    assert compact.status_code == full.status_code == 200
+    data = full.json()
+    assert [variant["variant_id"] for variant in data.pop("variants")] == [variant_id]
+    assert compact.json() == data
+    assert compact.json()["summary"]["variant_count"] == 1
+
+    for endpoint, body in (
+        ("analysis", {"include_variants": "false"}),
+        ("cases/search", {"include_variants": False}),
+    ):
+        invalid = client.post(f"{log_url}/{endpoint}", headers=headers, json=body)
+        assert invalid.status_code == 422
+
+
 def test_selected_variants_share_a_graph_and_case_selection(api, auth):
     client, _ = api
     headers, _ = auth
@@ -931,6 +1073,7 @@ def test_log_endpoints_require_access_to_journal(api, auth, log_url):
     missing_log_url = f"{API}/logs/{uuid4()}"
     for method, suffix in (
         ("POST", "/analysis"),
+        ("POST", "/variants/search"),
         ("POST", "/cases/search"),
         ("GET", "/case?case_id=001"),
     ):

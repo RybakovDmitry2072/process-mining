@@ -1,12 +1,24 @@
+from collections.abc import Sequence
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from app.api.schemas.logs import AnalysisFilters, LogListItem, LogListResponse
+from app.api.schemas.logs import (
+    AnalysisFilters,
+    LogListItem,
+    LogListResponse,
+    VariantSearchRequest,
+    VariantSearchResponse,
+)
 from app.models import Case, Event, EventLog, ImportDraft
-from app.services.process_analysis import CaseAttributes, build_analysis
+from app.services.process_analysis import (
+    CaseAttributes,
+    build_analysis,
+    iter_filtered_cases,
+)
+from app.services.process_variants import search_variants
 
 
 def get_owned_log(session: Session, log_id: UUID, owner_id: UUID) -> EventLog | None:
@@ -90,13 +102,33 @@ def load_filter_attributes(
     return dict(rows.all())
 
 
+def load_log_events(session: Session, log_id: UUID) -> Sequence[Event]:
+    return session.exec(select(Event).join(Case).where(Case.log_id == log_id)).all()
+
+
 def analyze_event_log(
-    session: Session, log: EventLog, filters: AnalysisFilters
+    session: Session,
+    log: EventLog,
+    filters: AnalysisFilters,
+    *,
+    include_variants: bool = True,
 ) -> dict:
-    events = session.exec(select(Event).join(Case).where(Case.log_id == log.id)).all()
     return build_analysis(
-        events,
+        load_log_events(session, log.id),
         filters=filters,
         journal_timezone=ZoneInfo(log.settings["timezone"]),
         case_attributes=load_filter_attributes(session, log.id, filters),
+        include_variants=include_variants,
     )
+
+
+def search_event_log_variants(
+    session: Session, log: EventLog, request: VariantSearchRequest
+) -> VariantSearchResponse:
+    cases = iter_filtered_cases(
+        load_log_events(session, log.id),
+        filters=request.filters,
+        journal_timezone=ZoneInfo(log.settings["timezone"]),
+        case_attributes=load_filter_attributes(session, log.id, request.filters),
+    )
+    return search_variants((trace for trace, _ in cases), request)
