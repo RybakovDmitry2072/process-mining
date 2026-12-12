@@ -5,9 +5,9 @@ const authFile = "playwright/.auth/user.json"
 
 setup("authenticate", async ({ page }) => {
   await page.goto("/login")
-  await page.getByPlaceholder("Email").fill(firstSuperuser)
-  await page.getByPlaceholder("Password").fill(firstSuperuserPassword)
-  await page.getByRole("button", { name: "Log In" }).click()
-  await page.waitForURL("/")
+  await page.getByLabel("Электронная почта").fill(firstSuperuser)
+  await page.getByLabel("Пароль", { exact: true }).fill(firstSuperuserPassword)
+  await page.getByRole("button", { name: "Войти" }).click()
+  await page.waitForURL("/logs")
   await page.context().storageState({ path: authFile })
 })

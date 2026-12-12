@@ -42,44 +42,42 @@ const UserInformation = () => {
     },
   })
 
-  const toggleEditMode = () => {
-    setEditMode(!editMode)
-  }
-
   const mutation = useMutation({
     mutationFn: (data: UserUpdateMe) =>
       UsersService.updateUserMe({ requestBody: data }),
-    onSuccess: () => {
-      showSuccessToast("User updated successfully.")
+    onSuccess: (user) => {
+      queryClient.setQueryData(["currentUser"], user)
+      void queryClient.invalidateQueries({ queryKey: ["users"] })
+      reset({ full_name: user.full_name, email: user.email })
+      setEditMode(false)
+      showSuccessToast("Профиль обновлён.")
     },
     onError: (err: ApiError) => {
       handleError(err)
     },
-    onSettled: () => {
-      queryClient.invalidateQueries()
-    },
   })
 
   const onSubmit: SubmitHandler<UserUpdateMe> = async (data) => {
-    mutation.mutate(data)
+    if (!editMode) return
+    await mutation.mutateAsync(data).catch(() => undefined)
   }
 
   const onCancel = () => {
     reset()
-    toggleEditMode()
+    setEditMode(false)
   }
 
   return (
     <Container maxW="full">
       <Heading size="sm" py={4}>
-        User Information
+        Контактные данные
       </Heading>
       <Box
         w={{ sm: "full", md: "sm" }}
         as="form"
         onSubmit={handleSubmit(onSubmit)}
       >
-        <Field label="Full name">
+        <Field label="Имя">
           {editMode ? (
             <Input
               {...register("full_name", { maxLength: 30 })}
@@ -94,21 +92,24 @@ const UserInformation = () => {
               truncate
               maxW="sm"
             >
-              {currentUser?.full_name || "N/A"}
+              {currentUser?.full_name || "—"}
             </Text>
           )}
         </Field>
         <Field
           mt={4}
-          label="Email"
+          label="Электронная почта"
           invalid={!!errors.email}
           errorText={errors.email?.message}
         >
           {editMode ? (
             <Input
               {...register("email", {
-                required: "Email is required",
-                pattern: emailPattern,
+                required: "Введите электронную почту",
+                pattern: {
+                  ...emailPattern,
+                  message: "Некорректный адрес электронной почты",
+                },
               })}
               type="email"
               size="md"
@@ -120,23 +121,38 @@ const UserInformation = () => {
           )}
         </Field>
         <Flex mt={4} gap={3}>
-          <Button
-            variant="solid"
-            onClick={toggleEditMode}
-            type={editMode ? "button" : "submit"}
-            loading={editMode ? isSubmitting : false}
-            disabled={editMode ? !isDirty || !getValues("email") : false}
-          >
-            {editMode ? "Save" : "Edit"}
-          </Button>
-          {editMode && (
+          {editMode ? (
+            <>
+              <Button
+                className="pm-btn pm-primary"
+                type="submit"
+                loading={isSubmitting}
+                disabled={!isDirty || !getValues("email")}
+              >
+                Сохранить
+              </Button>
+              <Button
+                className="pm-btn"
+                type="button"
+                onClick={onCancel}
+                disabled={isSubmitting}
+              >
+                Отмена
+              </Button>
+            </>
+          ) : (
             <Button
-              variant="subtle"
-              colorPalette="gray"
-              onClick={onCancel}
-              disabled={isSubmitting}
+              className="pm-btn pm-primary"
+              type="button"
+              onClick={() => {
+                reset({
+                  full_name: currentUser?.full_name,
+                  email: currentUser?.email,
+                })
+                setEditMode(true)
+              }}
             >
-              Cancel
+              Редактировать
             </Button>
           )}
         </Flex>

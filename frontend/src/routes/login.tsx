@@ -1,19 +1,18 @@
-import { Container, Image, Input, Text } from "@chakra-ui/react"
+import { Input } from "@chakra-ui/react"
 import {
   createFileRoute,
   Link as RouterLink,
   redirect,
 } from "@tanstack/react-router"
+import { useId } from "react"
 import { type SubmitHandler, useForm } from "react-hook-form"
-import { FiLock, FiMail } from "react-icons/fi"
 
 import type { Body_login_login_access_token as AccessToken } from "@/client"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
-import { InputGroup } from "@/components/ui/input-group"
 import { PasswordInput } from "@/components/ui/password-input"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
-import Logo from "/assets/images/fastapi-logo.svg"
+import "@/components/ProcessMining/mining.css"
 import { emailPattern, passwordRules } from "../utils"
 
 export const Route = createFileRoute("/login")({
@@ -21,13 +20,14 @@ export const Route = createFileRoute("/login")({
   beforeLoad: async () => {
     if (isLoggedIn()) {
       throw redirect({
-        to: "/",
+        to: "/logs",
       })
     }
   },
 })
 
 function Login() {
+  const passwordId = useId()
   const { loginMutation, error, resetError } = useAuth()
   const {
     register,
@@ -55,58 +55,71 @@ function Login() {
   }
 
   return (
-    <Container
-      as="form"
-      onSubmit={handleSubmit(onSubmit)}
-      h="100vh"
-      maxW="sm"
-      alignItems="stretch"
-      justifyContent="center"
-      gap={4}
-      centerContent
-    >
-      <Image
-        src={Logo}
-        alt="FastAPI logo"
-        height="auto"
-        maxW="2xs"
-        alignSelf="center"
-        mb={4}
-      />
-      <Field
-        invalid={!!errors.username}
-        errorText={errors.username?.message || !!error}
-      >
-        <InputGroup w="100%" startElement={<FiMail />}>
-          <Input
-            {...register("username", {
-              required: "Username is required",
-              pattern: emailPattern,
-            })}
-            placeholder="Email"
-            type="email"
-          />
-        </InputGroup>
-      </Field>
-      <PasswordInput
-        type="password"
-        startElement={<FiLock />}
-        {...register("password", passwordRules())}
-        placeholder="Password"
-        errors={errors}
-      />
-      <RouterLink to="/recover-password" className="main-link">
-        Forgot Password?
-      </RouterLink>
-      <Button variant="solid" type="submit" loading={isSubmitting} size="md">
-        Log In
-      </Button>
-      <Text>
-        Don't have an account?{" "}
-        <RouterLink to="/signup" className="main-link">
-          Sign Up
-        </RouterLink>
-      </Text>
-    </Container>
+    <div className="pm pm-auth">
+      <header className="pm-header">
+        <div className="pm-brand">
+          <span aria-hidden="true">PM</span>Process Mining
+        </div>
+      </header>
+      <main className="pm-auth-main">
+        <form
+          className="pm-card pm-auth-card"
+          onSubmit={handleSubmit(onSubmit)}
+        >
+          <h1>Вход в Process Mining</h1>
+          <Field
+            label="Электронная почта"
+            invalid={!!errors.username}
+            errorText={errors.username?.message || error}
+          >
+            <Input
+              {...register("username", {
+                required: "Введите электронную почту",
+                pattern: {
+                  ...emailPattern,
+                  message: "Некорректный адрес электронной почты",
+                },
+              })}
+              placeholder="name@example.com"
+              type="email"
+              autoComplete="username"
+            />
+          </Field>
+          <div className="pm-auth-password">
+            <label htmlFor={passwordId}>Пароль</label>
+            <PasswordInput
+              id={passwordId}
+              type="password"
+              autoComplete="current-password"
+              {...register("password", {
+                ...passwordRules(),
+                required: "Введите пароль",
+                minLength: {
+                  value: 8,
+                  message: "Пароль должен содержать не менее 8 символов",
+                },
+              })}
+              placeholder="Пароль"
+              errors={errors}
+            />
+          </div>
+          <RouterLink to="/recover-password" className="pm-auth-recover">
+            Забыли пароль?
+          </RouterLink>
+          <Button
+            className="pm-btn pm-primary"
+            type="submit"
+            loading={isSubmitting}
+            size="md"
+          >
+            Войти
+          </Button>
+          <p>
+            Нет аккаунта?{" "}
+            <RouterLink to="/signup">Зарегистрироваться</RouterLink>
+          </p>
+        </form>
+      </main>
+    </div>
   )
 }

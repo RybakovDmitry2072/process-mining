@@ -3,16 +3,32 @@ import { createUser } from "./utils/privateApi.ts"
 import { randomEmail, randomPassword } from "./utils/random"
 import { logInUser, logOutUser } from "./utils/user"
 
-const tabs = ["My profile", "Password"]
+const tabs = ["Личные данные", "Пароль"]
+
+test("Profile and admin open different Process Mining screens", async ({
+  page,
+}) => {
+  await page.goto("/logs")
+  await page.getByTestId("user-menu").click()
+  await page.getByRole("menuitem", { name: "Мой профиль" }).click()
+  await expect(page).toHaveURL("/settings")
+  await expect(page.getByRole("heading", { name: "Мой профиль" })).toBeVisible()
+
+  await page.getByTestId("user-menu").click()
+  await page.getByRole("menuitem", { name: "Админка" }).click()
+  await expect(page).toHaveURL(/\/admin(?:\?|$)/)
+  await expect(
+    page.getByRole("heading", { name: "Управление пользователями" }),
+  ).toBeVisible()
+})
 
 // User Information
 
 test("My profile tab is active by default", async ({ page }) => {
   await page.goto("/settings")
-  await expect(page.getByRole("tab", { name: "My profile" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  )
+  await expect(
+    page.getByRole("tab", { name: "Личные данные" }),
+  ).toHaveAttribute("aria-selected", "true")
 })
 
 test("All tabs are visible", async ({ page }) => {
@@ -36,14 +52,14 @@ test.describe("Edit user full name and email successfully", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "My profile" }).click()
-    await page.getByRole("button", { name: "Edit" }).click()
-    await page.getByLabel("Full name").fill(updatedName)
-    await page.getByRole("button", { name: "Save" }).click()
-    await expect(page.getByText("User updated successfully")).toBeVisible()
+    await page.getByRole("tab", { name: "Личные данные" }).click()
+    await page.getByRole("button", { name: "Редактировать" }).click()
+    await page.getByLabel("Имя").fill(updatedName)
+    await page.getByRole("button", { name: "Сохранить" }).click()
+    await expect(page.getByText("Профиль обновлён.")).toBeVisible()
     // Check if the new name is displayed on the page
     await expect(
-      page.getByLabel("My profile").getByText(updatedName, { exact: true }),
+      page.getByLabel("Личные данные").getByText(updatedName, { exact: true }),
     ).toBeVisible()
   })
 
@@ -58,13 +74,13 @@ test.describe("Edit user full name and email successfully", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "My profile" }).click()
-    await page.getByRole("button", { name: "Edit" }).click()
-    await page.getByLabel("Email").fill(updatedEmail)
-    await page.getByRole("button", { name: "Save" }).click()
-    await expect(page.getByText("User updated successfully")).toBeVisible()
+    await page.getByRole("tab", { name: "Личные данные" }).click()
+    await page.getByRole("button", { name: "Редактировать" }).click()
+    await page.getByLabel("Электронная почта").fill(updatedEmail)
+    await page.getByRole("button", { name: "Сохранить" }).click()
+    await expect(page.getByText("Профиль обновлён.")).toBeVisible()
     await expect(
-      page.getByLabel("My profile").getByText(updatedEmail, { exact: true }),
+      page.getByLabel("Личные данные").getByText(updatedEmail, { exact: true }),
     ).toBeVisible()
   })
 })
@@ -83,11 +99,11 @@ test.describe("Edit user with invalid data", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "My profile" }).click()
-    await page.getByRole("button", { name: "Edit" }).click()
-    await page.getByLabel("Email").fill(invalidEmail)
+    await page.getByRole("tab", { name: "Личные данные" }).click()
+    await page.getByRole("button", { name: "Редактировать" }).click()
+    await page.getByLabel("Электронная почта").fill(invalidEmail)
     await page.locator("body").click()
-    await expect(page.getByText("Email is required")).toBeVisible()
+    await expect(page.getByText("Введите электронную почту")).toBeVisible()
   })
 
   test("Cancel edit action restores original name", async ({ page }) => {
@@ -101,13 +117,13 @@ test.describe("Edit user with invalid data", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "My profile" }).click()
-    await page.getByRole("button", { name: "Edit" }).click()
-    await page.getByLabel("Full name").fill(updatedName)
-    await page.getByRole("button", { name: "Cancel" }).first().click()
+    await page.getByRole("tab", { name: "Личные данные" }).click()
+    await page.getByRole("button", { name: "Редактировать" }).click()
+    await page.getByLabel("Имя").fill(updatedName)
+    await page.getByRole("button", { name: "Отмена" }).first().click()
     await expect(
       page
-        .getByLabel("My profile")
+        .getByLabel("Личные данные")
         .getByText(user.full_name as string, { exact: true }),
     ).toBeVisible()
   })
@@ -123,12 +139,12 @@ test.describe("Edit user with invalid data", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "My profile" }).click()
-    await page.getByRole("button", { name: "Edit" }).click()
-    await page.getByLabel("Email").fill(updatedEmail)
-    await page.getByRole("button", { name: "Cancel" }).first().click()
+    await page.getByRole("tab", { name: "Личные данные" }).click()
+    await page.getByRole("button", { name: "Редактировать" }).click()
+    await page.getByLabel("Электронная почта").fill(updatedEmail)
+    await page.getByRole("button", { name: "Отмена" }).first().click()
     await expect(
-      page.getByLabel("My profile").getByText(email, { exact: true }),
+      page.getByLabel("Личные данные").getByText(email, { exact: true }),
     ).toBeVisible()
   })
 })
@@ -149,12 +165,12 @@ test.describe("Change password successfully", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "Password" }).click()
-    await page.getByPlaceholder("Current Password").fill(password)
-    await page.getByPlaceholder("New Password").fill(NewPassword)
-    await page.getByPlaceholder("Confirm Password").fill(NewPassword)
-    await page.getByRole("button", { name: "Save" }).click()
-    await expect(page.getByText("Password updated successfully.")).toBeVisible()
+    await page.getByRole("tab", { name: "Пароль" }).click()
+    await page.getByPlaceholder("Текущий пароль").fill(password)
+    await page.getByPlaceholder("Новый пароль").fill(NewPassword)
+    await page.getByPlaceholder("Повторите новый пароль").fill(NewPassword)
+    await page.getByRole("button", { name: "Сохранить" }).click()
+    await expect(page.getByText("Пароль обновлён.")).toBeVisible()
 
     await logOutUser(page)
 
@@ -177,10 +193,10 @@ test.describe("Change password with invalid data", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "Password" }).click()
-    await page.getByPlaceholder("Current Password").fill(password)
-    await page.getByPlaceholder("New Password").fill(weakPassword)
-    await page.getByPlaceholder("Confirm Password").fill(weakPassword)
+    await page.getByRole("tab", { name: "Пароль" }).click()
+    await page.getByPlaceholder("Текущий пароль").fill(password)
+    await page.getByPlaceholder("Новый пароль").fill(weakPassword)
+    await page.getByPlaceholder("Повторите новый пароль").fill(weakPassword)
     await expect(
       page.getByText("Password must be at least 8 characters"),
     ).toBeVisible()
@@ -200,11 +216,11 @@ test.describe("Change password with invalid data", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "Password" }).click()
-    await page.getByPlaceholder("Current Password").fill(password)
-    await page.getByPlaceholder("New Password").fill(newPassword)
-    await page.getByPlaceholder("Confirm Password").fill(confirmPassword)
-    await page.getByLabel("Password", { exact: true }).locator("form").click()
+    await page.getByRole("tab", { name: "Пароль" }).click()
+    await page.getByPlaceholder("Текущий пароль").fill(password)
+    await page.getByPlaceholder("Новый пароль").fill(newPassword)
+    await page.getByPlaceholder("Повторите новый пароль").fill(confirmPassword)
+    await page.getByLabel("Пароль", { exact: true }).locator("form").click()
     await expect(page.getByText("The passwords do not match")).toBeVisible()
   })
 
@@ -218,11 +234,11 @@ test.describe("Change password with invalid data", () => {
     await logInUser(page, email, password)
 
     await page.goto("/settings")
-    await page.getByRole("tab", { name: "Password" }).click()
-    await page.getByPlaceholder("Current Password").fill(password)
-    await page.getByPlaceholder("New Password").fill(password)
-    await page.getByPlaceholder("Confirm Password").fill(password)
-    await page.getByRole("button", { name: "Save" }).click()
+    await page.getByRole("tab", { name: "Пароль" }).click()
+    await page.getByPlaceholder("Текущий пароль").fill(password)
+    await page.getByPlaceholder("Новый пароль").fill(password)
+    await page.getByPlaceholder("Повторите новый пароль").fill(password)
+    await page.getByRole("button", { name: "Сохранить" }).click()
     await expect(
       page.getByText("New password cannot be the same as the current one"),
     ).toBeVisible()
