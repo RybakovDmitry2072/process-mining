@@ -1520,9 +1520,35 @@
   justify-content: space-between;
   gap: 8px;
   margin: 0 12px;
-  padding: 8px 12px;
+  padding: 8px 46px 8px 12px;
   border-radius: 8px;
   background: var(--pm-surface, white);
+}
+
+.pm-map-review-close {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+}
+.pm-map-view-menu {
+  position: relative;
+}
+.pm-map-view-menu .pm-filter-anchor {
+  position: relative;
+}
+.pm-map-view-menu .pm-filter-content {
+  top: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+}
+.pm-map-view-options {
+  padding: 4px;
+  border: 1px solid var(--pm-line);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 8px 20px #17223520;
 }
 
 .pm-map {

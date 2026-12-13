@@ -11,6 +11,7 @@ import {
   type VariantItem,
 } from "@/client"
 import UserMenu from "@/components/Common/UserMenu"
+import { AnalysisMenu } from "./AnalysisMenu"
 import { Cases, Timeline } from "./Cases"
 import { GeneralFilters } from "./GeneralFilters"
 import { graphLayoutOptions } from "./graphLayout"
@@ -52,6 +53,14 @@ export function AnalysisScreen({
   useEffect(() => {
     if (statisticsOpen) setStatisticsVisited(true)
   }, [statisticsOpen])
+  const reviewPreferenceKey = `pm-transition-review-hidden:${logId}`
+  const [reviewHidden, setReviewHidden] = useState(() => {
+    try {
+      return localStorage.getItem(reviewPreferenceKey) === "true"
+    } catch {
+      return false
+    }
+  })
   const [focusFrequent, setFocusFrequent] = useState(false)
   const [mode, setMode] = useState<"frequency" | "time">("frequency")
   const filterPanelId = useId()
@@ -216,6 +225,16 @@ export function AnalysisScreen({
     setPulse((previous) => previous + 1)
     setPanelOpen(true)
   }, [])
+
+  function updateReviewVisibility(hidden: boolean) {
+    setReviewHidden(hidden)
+    try {
+      if (hidden) localStorage.setItem(reviewPreferenceKey, "true")
+      else localStorage.removeItem(reviewPreferenceKey)
+    } catch {
+      // The preference still applies while this journal is open.
+    }
+  }
 
   function closeFilters() {
     setFiltersOpen(false)
@@ -416,12 +435,36 @@ export function AnalysisScreen({
               >
                 Время между событиями
               </button>
+              <div className="pm-map-view-menu">
+                <AnalysisMenu
+                  label="Вид карты"
+                  panelLabel="Настройки вида карты"
+                >
+                  {(close) => (
+                    <div className="pm-map-view-options">
+                      <button
+                        type="button"
+                        className="pm-btn pm-ghost"
+                        onClick={() => {
+                          updateReviewVisibility(!reviewHidden)
+                          close()
+                        }}
+                      >
+                        {reviewHidden
+                          ? "Показать подсказку"
+                          : "Скрыть подсказку"}
+                      </button>
+                    </div>
+                  )}
+                </AnalysisMenu>
+              </div>
             </div>
           </div>
-          {frame && (
+          {frame && !reviewHidden && (
             <TransitionReview
               graph={frame.graph}
               caseCount={frame.summary.case_count}
+              dismiss={() => updateReviewVisibility(true)}
               showEdge={(edge) => {
                 showEdge(edge)
                 setCameraTarget([edge.source, edge.target])

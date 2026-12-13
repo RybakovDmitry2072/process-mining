@@ -154,6 +154,16 @@ test("keeps the previous graph and camera while filtering and shows the latest t
     })
     const review = page.getByRole("region", { name: "Переход для проверки" })
     await expect(review).toContainText("Проверка → Решение")
+    await test.step("hide and restore the review for this journal", async () => {
+      await review.getByRole("button", { name: "Скрыть подсказку" }).click()
+      await expect(review).toHaveCount(0)
+      await page.reload()
+      await expect(first).toBeVisible()
+      await expect(review).toHaveCount(0)
+      await page.getByRole("button", { name: "Вид карты" }).click()
+      await page.getByRole("button", { name: "Показать подсказку" }).click()
+      await expect(review).toContainText("Проверка → Решение")
+    })
     const viewport = page.locator(".react-flow__viewport")
     const transform = () =>
       viewport.evaluate((element) => getComputedStyle(element).transform)

@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { FiX } from "react-icons/fi"
 import type { TransitionFilter } from "@/client"
 import {
   type Analysis,
@@ -13,11 +14,13 @@ const MIN_REVIEW_CASES = 3
 export function TransitionReview({
   graph,
   caseCount,
+  dismiss,
   showEdge,
   openCases,
 }: {
   graph: Analysis["graph"]
   caseCount: number
+  dismiss: () => void
   showEdge: (edge: GraphEdge) => void
   openCases: (edge: GraphEdge, transition: TransitionFilter) => void
 }) {
@@ -36,43 +39,57 @@ export function TransitionReview({
   if (!graph.edges.length) return null
   const source = graph.nodes.find(({ id }) => id === review?.source)?.label
   const target = graph.nodes.find(({ id }) => id === review?.target)?.label
-  if (!review || source === undefined || target === undefined) {
-    return (
-      <p className="pm-map-review pm-hint">
-        Для проверки нужен переход с {MIN_REVIEW_CASES} или более экземплярами.
-      </p>
-    )
-  }
   return (
     <section className="pm-map-review" aria-label="Переход для проверки">
-      <div>
-        <strong>
-          Переход для проверки · {source} → {target}
-        </strong>
-        <div className="pm-hint">
-          Медиана {duration(review.median_interval_seconds)} · Переходов{" "}
-          {number(review.occurrence_count)} · {number(review.case_count)} из{" "}
-          {number(caseCount)} экземпляров
-        </div>
-      </div>
-      <div className="pm-inline">
-        <button
-          type="button"
-          className="pm-btn"
-          onClick={() => showEdge(review)}
-        >
-          Показать переход
-        </button>
-        <button
-          type="button"
-          className="pm-btn"
-          onClick={() =>
-            openCases(review, { from_activity: source, to_activity: target })
-          }
-        >
-          Открыть экземпляры
-        </button>
-      </div>
+      <button
+        type="button"
+        className="pm-icon pm-map-review-close"
+        aria-label="Скрыть подсказку"
+        title="Скрыть подсказку"
+        onClick={dismiss}
+      >
+        <FiX aria-hidden />
+      </button>
+      {review && source !== undefined && target !== undefined ? (
+        <>
+          <div>
+            <strong>
+              Переход для проверки · {source} → {target}
+            </strong>
+            <div className="pm-hint">
+              Медиана {duration(review.median_interval_seconds)} · Переходов{" "}
+              {number(review.occurrence_count)} · {number(review.case_count)} из{" "}
+              {number(caseCount)} экземпляров
+            </div>
+          </div>
+          <div className="pm-inline">
+            <button
+              type="button"
+              className="pm-btn"
+              onClick={() => showEdge(review)}
+            >
+              Показать переход
+            </button>
+            <button
+              type="button"
+              className="pm-btn"
+              onClick={() =>
+                openCases(review, {
+                  from_activity: source,
+                  to_activity: target,
+                })
+              }
+            >
+              Открыть экземпляры
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="pm-hint">
+          Для проверки нужен переход с {MIN_REVIEW_CASES} или более
+          экземплярами.
+        </p>
+      )}
     </section>
   )
 }
