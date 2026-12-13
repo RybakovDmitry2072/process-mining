@@ -625,11 +625,13 @@
   flex-wrap: wrap;
   max-width: calc(100% - 32px);
 }
-.pm-map-legend span {
+.pm-legend-shared {
+  color: var(--pm-muted);
   background: #f4f2f9;
-  border-radius: 5px;
-  padding: 3px 6px;
-  font-weight: 680;
+}
+.pm-legend-shared:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .pm-map-message {
   position: absolute;

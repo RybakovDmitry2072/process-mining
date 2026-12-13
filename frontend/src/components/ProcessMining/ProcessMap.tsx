@@ -35,18 +35,28 @@ export interface AppliedVariant {
 const routeColors = ["#4c55a9", "#16796e", "#a26527", "#9d4777", "#526d32"]
 const sharedColor = "#6b4c91"
 const normalColor = "#7988aa"
+const sharedFocus = Symbol("shared transitions")
+type LegendFocus = string | typeof sharedFocus
+
+function matchesFocus(ids: string[] | undefined, focus: LegendFocus) {
+  return focus === sharedFocus ? (ids?.length ?? 0) > 1 : !!ids?.includes(focus)
+}
 
 function membership(
   ids: string[] | undefined,
   variants: AppliedVariant[],
-  focused?: string,
+  focused?: LegendFocus,
 ) {
   const members = variants.filter(({ id }) => ids?.includes(id))
   const focusIndex = focused
     ? variants.findIndex(({ id }) => id === focused)
     : -1
   const highlighted =
-    focusIndex >= 0 && !!ids?.includes(variants[focusIndex].id)
+    focused !== undefined &&
+    matchesFocus(
+      members.map(({ id }) => id),
+      focused,
+    )
   const pairComparison = variants.some(({ label }) => label !== undefined)
   const visible = members
     .slice(0, 3)
@@ -59,18 +69,19 @@ function membership(
         : members.length > 3
           ? `${visible} · +${members.length - 3}`
           : visible,
-    color: highlighted
-      ? routeColors[variants.length > 5 ? 0 : focusIndex]
-      : variants.length > 5
-        ? normalColor
-        : members.length > 1
-          ? variants.length === 2
-            ? pairComparison
-              ? normalColor
-              : sharedColor
-            : normalColor
-          : (routeColors[variants.indexOf(members[0])] ?? normalColor),
-    dimmed: focusIndex >= 0 && !highlighted,
+    color:
+      highlighted && focusIndex >= 0
+        ? routeColors[variants.length > 5 ? 0 : focusIndex]
+        : variants.length > 5
+          ? normalColor
+          : members.length > 1
+            ? variants.length === 2
+              ? pairComparison
+                ? normalColor
+                : sharedColor
+              : normalColor
+            : (routeColors[variants.indexOf(members[0])] ?? normalColor),
+    dimmed: focused !== undefined && !highlighted,
   }
 }
 
@@ -201,15 +212,23 @@ const edgeTypes = { transition: TransitionEdge }
 function ComparisonLegend({
   comparison,
   pinned,
+  canShowShared,
   setPinned,
   setPreview,
 }: {
   comparison: AppliedVariant[]
-  pinned: string | undefined
-  setPinned: (id: string | undefined) => void
-  setPreview: (id: string | undefined) => void
+  pinned: LegendFocus | undefined
+  canShowShared: boolean
+  setPinned: (focus: LegendFocus | undefined) => void
+  setPreview: (focus: LegendFocus | undefined) => void
 }) {
   if (!comparison.length) return null
+
+  function toggle(focus: LegendFocus) {
+    setPreview(undefined)
+    setPinned(pinned === focus ? undefined : focus)
+  }
+
   return (
     <fieldset
       className="pm-map-legend nodrag nopan nowheel"
@@ -224,13 +243,11 @@ function ComparisonLegend({
           style={{
             color: comparison.length <= 5 ? routeColors[index] : undefined,
           }}
-          onPointerEnter={() => setPreview(variant.id)}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") setPreview(variant.id)
+          }}
           onPointerLeave={() => setPreview(undefined)}
-          onFocus={() => setPreview(variant.id)}
-          onBlur={() => setPreview(undefined)}
-          onClick={() =>
-            setPinned(pinned === variant.id ? undefined : variant.id)
-          }
+          onClick={() => toggle(variant.id)}
         >
           {variant.label
             ? `Маршрут ${variant.label} · №${variant.number}`
@@ -238,17 +255,20 @@ function ComparisonLegend({
         </button>
       ))}
       {comparison.length > 1 && (
-        <span
-          style={{
-            color: comparison.some(({ label }) => label)
-              ? normalColor
-              : comparison.length === 2
-                ? sharedColor
-                : undefined,
-          }}
+        <button
+          type="button"
+          className="pm-legend-item pm-legend-shared"
+          aria-pressed={pinned === sharedFocus}
+          disabled={!canShowShared}
+          title={
+            canShowShared
+              ? "Переходы, которые есть в двух и более выбранных сценариях"
+              : "У выбранных сценариев нет общих переходов"
+          }
+          onClick={() => toggle(sharedFocus)}
         >
           Общие переходы
-        </span>
+        </button>
       )}
     </fieldset>
   )
@@ -285,9 +305,47 @@ export function ProcessMap({
   activeEdge,
   showEdge,
 }: Props) {
-  const [pinned, setPinned] = useState<string>()
-  const [preview, setPreview] = useState<string>()
-  const focused = preview ?? pinned
+  const [pinned, setPinned] = useState<LegendFocus>()
+  const [preview, setPreview] = useState<LegendFocus>()
+  const canShowShared =
+    comparison.length > 1 &&
+    graph.edges.some(({ variant_ids }) =>
+      matchesFocus(variant_ids, sharedFocus),
+    )
+  const validPinned =
+    pinned === sharedFocus
+      ? canShowShared
+        ? pinned
+        : undefined
+      : comparison.some(({ id }) => id === pinned)
+        ? pinned
+        : undefined
+  const focused =
+    validPinned ??
+    (comparison.some(({ id }) => id === preview) ? preview : undefined)
+  const focusedEdges = useMemo(
+    () =>
+      new Set(
+        focused === undefined
+          ? []
+          : graph.edges.filter(({ variant_ids }) =>
+              matchesFocus(variant_ids, focused),
+            ),
+      ),
+    [focused, graph.edges],
+  )
+  const sharedNodes = useMemo(
+    () =>
+      new Set(
+        focused === sharedFocus
+          ? Array.from(focusedEdges).flatMap(({ source, target }) => [
+              source,
+              target,
+            ])
+          : [],
+      ),
+    [focused, focusedEdges],
+  )
   const selectedEdge = graph.edges.find((item) => edgeId(item) === activeEdge)
 
   const route = useMemo(() => {
@@ -316,6 +374,10 @@ export function ProcessMap({
     for (const id of route?.nodes ?? []) {
       if (id !== undefined) nodeIds.add(id)
     }
+    for (const { source, target } of focusedEdges) {
+      nodeIds.add(source)
+      nodeIds.add(target)
+    }
     const selected = new Set([selectedEdge?.source, selectedEdge?.target])
     for (const id of selected) {
       if (id !== undefined) nodeIds.add(id)
@@ -330,10 +392,18 @@ export function ProcessMap({
         (edge, index) =>
           index < maxEdges ||
           edge === selectedEdge ||
+          focusedEdges.has(edge) ||
           route?.edges.has(edgeId(edge)),
       ),
     }
-  }, [activityDetail, graph, route, selectedEdge, transitionDetail])
+  }, [
+    activityDetail,
+    focusedEdges,
+    graph,
+    route,
+    selectedEdge,
+    transitionDetail,
+  ])
 
   const nodes = useMemo<MapNode[]>(() => {
     const positions = new Map(
@@ -362,7 +432,12 @@ export function ProcessMap({
                         color: routeColors[0],
                         dimmed: !route.nodes.has(node.id),
                       }
-                    : membership(node.variant_ids, comparison, focused),
+                    : focused === sharedFocus
+                      ? {
+                          ...membership(node.variant_ids, comparison),
+                          dimmed: !sharedNodes.has(node.id),
+                        }
+                      : membership(node.variant_ids, comparison, focused),
                 active:
                   node.id === selectedEdge?.source ||
                   node.id === selectedEdge?.target,
@@ -379,6 +454,7 @@ export function ProcessMap({
     selectedEdge,
     route,
     focusedRoute,
+    sharedNodes,
   ])
 
   const edges = useMemo<MapEdge[]>(() => {
@@ -546,7 +622,8 @@ export function ProcessMap({
         <Background color="#dce2ee" gap={22} size={1} />
         <ComparisonLegend
           comparison={comparison}
-          pinned={pinned}
+          pinned={validPinned}
+          canShowShared={canShowShared}
           setPinned={setPinned}
           setPreview={setPreview}
         />

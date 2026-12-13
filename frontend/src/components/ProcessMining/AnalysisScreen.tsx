@@ -236,6 +236,7 @@ export function AnalysisScreen({
 
   function applySelected() {
     setCompareIds(undefined)
+    setFocusFrequent(false)
     setApplied(selected)
     setTransition(undefined)
     setCasePage(1)
@@ -392,7 +393,7 @@ export function AnalysisScreen({
                   className="pm-btn pm-ghost"
                   aria-pressed={focusFrequent}
                   onClick={() => setFocusFrequent(!focusFrequent)}
-                  disabled={!!compareIds}
+                  disabled={visibleRoutes.length > 0}
                   title={`${number(frame.frequent.case_count)} экземпляров · ${percent(frame.frequent.case_share)}`}
                 >
                   Самый частый маршрут
@@ -453,7 +454,7 @@ export function AnalysisScreen({
                 mainRoute={frame.frequent?.activities}
                 slaResults={sla.report.data}
                 focusedRoute={
-                  focusFrequent && !compareIds
+                  focusFrequent && visibleRoutes.length === 0
                     ? frame.frequent?.activities
                     : undefined
                 }

@@ -162,3 +162,101 @@ test("keeps the previous graph and camera while filtering and shows the latest t
     releaseFilter()
   }
 })
+
+test("legend toggles a route and highlights shared transitions independently", async ({
+  page,
+}) => {
+  const variants = [
+    {
+      variant_id: "first",
+      activities: ["Регистрация", "Проверка"],
+      case_count: 3,
+      case_share: 3 / 7,
+      median_observed_duration_seconds: 45,
+    },
+    {
+      variant_id: "second",
+      activities: ["Регистрация", "Проверка", "Решение"],
+      case_count: 4,
+      case_share: 4 / 7,
+      median_observed_duration_seconds: 105,
+    },
+  ]
+  await page.addInitScript(() =>
+    localStorage.setItem("access_token", "legend-test"),
+  )
+  await page.route("**/api/v1/**", async (route) => {
+    const { pathname } = new URL(route.request().url())
+    const headers = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET,POST,OPTIONS",
+      "access-control-allow-headers": "authorization,content-type",
+    }
+    const reply = (json: unknown) => route.fulfill({ json, headers })
+    if (route.request().method() === "OPTIONS") {
+      return route.fulfill({ status: 204, headers })
+    }
+    if (pathname.endsWith("/analysis")) {
+      return reply({
+        summary,
+        variants,
+        graph: {
+          nodes: graph.nodes.map((node) => ({
+            ...node,
+            variant_ids:
+              node.id === "decision" ? ["second"] : ["first", "second"],
+          })),
+          edges: graph.edges.map((edge) => ({
+            ...edge,
+            variant_ids:
+              edge.target === "decision" ? ["second"] : ["first", "second"],
+          })),
+        },
+      })
+    }
+    if (pathname.endsWith("/variants/search")) {
+      return reply({
+        summary,
+        page: 1,
+        page_size: 10,
+        total: variants.length,
+        items: variants,
+      })
+    }
+    if (pathname.endsWith("/users/me")) {
+      return reply({ email: "analyst@example.test", is_superuser: false })
+    }
+    return reply({
+      page: 1,
+      page_size: 100,
+      total: 1,
+      items: [{ log_id: logId, file_name: "legend.csv", timezone: "UTC" }],
+    })
+  })
+
+  await page.goto(`/logs/${logId}`)
+  await page.getByRole("checkbox", { name: "Выбрать Сценарий №1" }).check()
+  await page.getByRole("checkbox", { name: "Выбрать Сценарий №2" }).check()
+  await page
+    .getByRole("button", { name: "Показать выбранные сценарии" })
+    .click()
+
+  const first = page.getByRole("button", { name: "Сценарий №1", exact: true })
+  const common = page.getByRole("button", { name: "Общие переходы" })
+  const exclusiveEdge = page
+    .getByRole("button", { name: "Переход Проверка → Решение" })
+    .locator(".react-flow__edge-path")
+  const commonEdge = page
+    .getByRole("button", { name: "Переход Регистрация → Проверка" })
+    .locator(".react-flow__edge-path")
+  await first.click()
+  await expect(first).toHaveAttribute("aria-pressed", "true")
+  await expect(exclusiveEdge).toHaveCSS("opacity", "0.3")
+  await first.click()
+  await expect(first).toHaveAttribute("aria-pressed", "false")
+  await expect(exclusiveEdge).toHaveCSS("opacity", "1")
+  await common.click()
+  await expect(common).toHaveAttribute("aria-pressed", "true")
+  await expect(commonEdge).toHaveCSS("opacity", "1")
+  await expect(exclusiveEdge).toHaveCSS("opacity", "0.3")
+})
