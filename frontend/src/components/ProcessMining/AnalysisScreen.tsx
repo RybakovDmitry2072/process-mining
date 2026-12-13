@@ -10,12 +10,12 @@ import {
   type VariantItem,
 } from "@/client"
 import UserMenu from "@/components/Common/UserMenu"
-import { AnalysisMenu } from "./AnalysisMenu"
 import { Cases, Timeline } from "./Cases"
 import { GeneralFilters } from "./GeneralFilters"
 import { graphLayoutOptions } from "./graphLayout"
 import {
   type Analysis,
+  analysisFilterChips,
   duration,
   edgeId,
   findLog,
@@ -49,6 +49,8 @@ export function AnalysisScreen({
   }, [statisticsOpen])
   const [focusFrequent, setFocusFrequent] = useState(false)
   const [mode, setMode] = useState<"frequency" | "time">("frequency")
+  const filterPanelId = useId()
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [filters, setFilters] = useState<AnalysisFilters>({})
   const [statisticsActions, setStatisticsActions] =
     useState<HTMLDivElement | null>(null)
@@ -102,6 +104,18 @@ export function AnalysisScreen({
         signal.removeEventListener("abort", cancel)
       }
     },
+    staleTime: Infinity,
+  })
+  const allActivities = useQuery({
+    queryKey: ["log-activities", logId],
+    queryFn: async () => {
+      const data = (await LogsService.analyzeLog({
+        logId,
+        requestBody: { include_variants: false },
+      })) as Analysis
+      return data.graph.nodes.map(({ label }) => label).sort((a, b) => a.localeCompare(b))
+    },
+    enabled: (filtersOpen && !statisticsOpen) || statisticsOpen,
     staleTime: Infinity,
   })
   const variants = useQuery({
@@ -173,6 +187,7 @@ export function AnalysisScreen({
   const source = graph?.nodes.find(({ id }) => id === edge?.source)?.label
   const target = graph?.nodes.find(({ id }) => id === edge?.target)?.label
   const summary = frame?.summary
+  const filterChips = analysisFilterChips(filters)
   const review = useMemo(
     () =>
       graph?.edges
@@ -264,28 +279,15 @@ export function AnalysisScreen({
         {statisticsOpen ? (
           <div className="pm-stat-header-actions" ref={setStatisticsActions} />
         ) : (
-          <AnalysisMenu
-            label="Фильтры"
-            panelLabel="Фильтры карты и экземпляров"
-            count={Object.keys(filters).length}
-            footer={
-              updating && showUpdating && view === "map" ? (
-                <output className="pm-map-updating">Обновляем карту…</output>
-              ) : undefined
-            }
+          <button
+            type="button"
+            className="pm-btn"
+            aria-expanded={filtersOpen}
+            aria-controls={filterPanelId}
+            onClick={() => setFiltersOpen(!filtersOpen)}
           >
-            {(close) => (
-              <GeneralFilters
-                close={close}
-                filters={filters}
-                activities={graph?.nodes.map(({ label }) => label) ?? []}
-                apply={(next) => {
-                  applyFilters(next)
-                  close()
-                }}
-              />
-            )}
-          </AnalysisMenu>
+            Фильтры{filterChips.length ? ` · ${filterChips.length}` : ""}
+          </button>
         )}
         {view === "map" && (
           <button
@@ -305,6 +307,21 @@ export function AnalysisScreen({
         )}
         <UserMenu />
       </header>
+      {view !== "statistics" && (filterChips.length > 0 || (updating && showUpdating)) && (
+        <div className="pm-analysis-filters-bar" aria-label="Применённые фильтры">
+          {filterChips.map(({ key, label }) => (
+            <button type="button" className="pm-btn" key={key} aria-label={`Удалить фильтр «${label}»`} onClick={() => {
+              const next = { ...filters }
+              delete next[key]
+              applyFilters(next)
+            }}>
+              {label} ×
+            </button>
+          ))}
+          {filterChips.length > 1 && <button type="button" className="pm-btn pm-ghost" onClick={() => applyFilters({})}>Сбросить все</button>}
+          {updating && showUpdating && <output>Обновляем карту…</output>}
+        </div>
+      )}
       <div className="pm-analysis-body" hidden={view !== "map"}>
         <main className="pm-map" aria-label="Карта процесса">
           <div className="pm-map-top">
@@ -514,7 +531,7 @@ export function AnalysisScreen({
             logId={logId}
             timezone={log.data?.timezone}
             actionsTarget={statisticsOpen ? statisticsActions : null}
-            activities={graph?.nodes.map(({ label }) => label) ?? []}
+            activities={allActivities.data ?? []}
           />
         </div>
       )}
@@ -534,6 +551,21 @@ export function AnalysisScreen({
           openCase={setCaseId}
         />
       )}
+      <section id={filterPanelId} className="pm-analysis-filter-panel" hidden={!filtersOpen || view === "statistics"}>
+        {filtersOpen && view !== "statistics" && (
+          <GeneralFilters
+            key={JSON.stringify(filters)}
+            title="Фильтры карты и экземпляров"
+            close={() => setFiltersOpen(false)}
+            filters={filters}
+            activities={allActivities.data ?? []}
+            apply={(next) => {
+              applyFilters(next)
+              setFiltersOpen(false)
+            }}
+          />
+        )}
+      </section>
       {variantDetail && (
         <DetailDrawer
           title={`Сценарий №${numbering[variantDetail.variant_id] ?? "…"}`}

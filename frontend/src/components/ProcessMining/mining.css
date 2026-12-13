@@ -1554,3 +1554,49 @@
   border-radius: 8px;
   background: var(--pm-surface, white);
 }
+
+.pm-map {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pm-map > .react-flow {
+  flex: 1;
+  min-height: 0;
+}
+.pm-map-top {
+  position: relative;
+  inset: auto;
+  padding: 8px 12px;
+}
+.pm-map-tabs {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.pm-analysis-filters-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+}
+.pm-analysis-filter-panel[hidden] {
+  display: none;
+}
+.pm-analysis-filter-panel {
+  flex: none;
+  max-height: 42dvh;
+  overflow: auto;
+  border-top: 1px solid var(--pm-line);
+}
+.pm-analysis-filter-panel .pm-general-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+  gap: 10px 16px;
+  border-radius: 0;
+}
+.pm-analysis-filter-panel .pm-general-filters > h2,
+.pm-analysis-filter-panel .pm-filter-actions {
+  grid-column: 1 / -1;
+}
