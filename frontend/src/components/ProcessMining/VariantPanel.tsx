@@ -47,6 +47,7 @@ interface Props {
   applied: string[]
   toggle: (id: string) => void
   apply: () => void
+  compare: () => void
   open: (item: VariantItem) => void
   numbering: Record<string, number>
 }
@@ -63,6 +64,7 @@ export function VariantPanel({
   applied,
   toggle,
   apply,
+  compare,
   open,
   numbering,
 }: Props) {
@@ -235,6 +237,9 @@ export function VariantPanel({
       </div>
       <footer className="pm-variant-footer">
         <p>Выбрано сценариев {number(selected.length)}</p>
+        <button type="button" className="pm-btn" disabled={selected.length !== 2} onClick={compare}>
+          Сравнить два маршрута
+        </button>
         <button
           type="button"
           className="pm-btn pm-primary"

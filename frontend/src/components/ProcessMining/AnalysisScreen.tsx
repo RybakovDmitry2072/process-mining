@@ -26,6 +26,7 @@ import {
 import { type AppliedVariant, ProcessMap } from "./ProcessMap"
 import { DetailDrawer, Problem } from "./Shared"
 import { StatisticsBoardScreen } from "./statistics/StatisticsBoardScreen"
+import { VariantComparison } from "./VariantComparison"
 import { VariantPanel } from "./VariantPanel"
 
 const VARIANT_PAGE_SIZE = 10
@@ -58,6 +59,7 @@ export function AnalysisScreen({
   const [variantFilters, setVariantFilters] = useState<VariantFilters>({})
   const [variantPage, setVariantPage] = useState(1)
   const [selected, setSelected] = useState<string[]>([])
+  const [compareIds, setCompareIds] = useState<string[]>()
   const [applied, setApplied] = useState<string[]>([])
   const [numbering, setNumbering] = useState<Record<string, number>>({})
   const [variantDetail, setVariantDetail] = useState<VariantItem>()
@@ -74,12 +76,13 @@ export function AnalysisScreen({
     queryFn: ({ signal }) => findLog(logId, signal),
     staleTime: Infinity,
   })
+  const visibleRoutes = compareIds ?? applied
   const mapFilters = useMemo(
-    () => ({ ...filters, ...(applied.length > 0 && { variant_ids: applied }) }),
-    [filters, applied],
+    () => ({ ...filters, ...(visibleRoutes.length > 0 && { variant_ids: visibleRoutes }) }),
+    [filters, visibleRoutes],
   )
   const analysis = useQuery({
-    queryKey: ["log-analysis", logId, mapFilters],
+    queryKey: ["log-analysis", logId, mapFilters, !!compareIds],
     queryFn: async ({ signal }) => {
       const request = LogsService.analyzeLog({
         logId,
@@ -98,7 +101,9 @@ export function AnalysisScreen({
           summary: data.summary,
           layout,
           filters: mapFilters,
-          applied,
+          applied: visibleRoutes,
+          variants: data.variants ?? [],
+          comparing: !!compareIds,
         }
       } finally {
         signal.removeEventListener("abort", cancel)
@@ -175,8 +180,9 @@ export function AnalysisScreen({
       visibleApplied?.map((id, index) => ({
         id,
         number: numbering[id] ?? index + 1,
+        label: frame?.comparing ? ["А", "Б"][index] : undefined,
       })) ?? [],
-    [visibleApplied, numbering],
+    [visibleApplied, numbering, frame?.comparing],
   )
   const graph = frame?.graph
   const edge = graph?.edges.find(
@@ -222,6 +228,7 @@ export function AnalysisScreen({
   }
 
   function applySelected() {
+    setCompareIds(undefined)
     setApplied(selected)
     setTransition(undefined)
     setCasePage(1)
@@ -338,6 +345,7 @@ export function AnalysisScreen({
                   className="pm-btn pm-ghost"
                   aria-pressed={focusFrequent}
                   onClick={() => setFocusFrequent(!focusFrequent)}
+                  disabled={!!compareIds}
                   title={`${number(frame.frequent.case_count)} экземпляров · ${percent(frame.frequent.case_share)}`}
                 >
                   Самый частый маршрут
@@ -407,7 +415,7 @@ export function AnalysisScreen({
                 graph={frame.graph}
                 layout={frame.layout}
                 comparison={comparison}
-                focusedRoute={focusFrequent ? frame.frequent?.activities : undefined}
+                focusedRoute={focusFrequent && !compareIds ? frame.frequent?.activities : undefined}
                 mode={mode}
                 activeEdge={activeEdge}
                 pulse={pulse}
@@ -433,7 +441,17 @@ export function AnalysisScreen({
           )}
         </main>
         <aside className="pm-analysis-side" hidden={!panelOpen}>
-          <div className="pm-variant-pane" hidden={showingDetail}>
+          {compareIds && !showingDetail && (
+            frame?.comparing && frame.applied.every((id, i) => id === compareIds[i]) ? (
+              <VariantComparison variants={frame.variants} ids={compareIds} total={variants.data?.summary.case_count} close={() => setCompareIds(undefined)} />
+            ) : (
+              <div className="pm-side-content">
+                <output>{analysis.isError ? "Сравнение недоступно." : "Сравниваем маршруты…"}</output>
+                <button type="button" className="pm-btn" onClick={() => setCompareIds(undefined)}>Отмена</button>
+              </div>
+            )
+          )}
+          <div className="pm-variant-pane" hidden={showingDetail || !!compareIds}>
             <VariantPanel
               data={variants.data}
               error={variants.error}
@@ -452,6 +470,10 @@ export function AnalysisScreen({
                 )
               }
               apply={applySelected}
+              compare={() => {
+                setActiveEdge(undefined)
+                setCompareIds(selected)
+              }}
               open={setVariantDetail}
               numbering={numbering}
             />

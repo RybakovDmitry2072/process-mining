@@ -1624,3 +1624,7 @@
   width: 130px;
   height: 85px;
 }
+.pm-route-comparison {
+  overflow: auto;
+  min-height: 0;
+}

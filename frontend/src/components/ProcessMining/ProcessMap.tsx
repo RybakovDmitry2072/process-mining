@@ -28,6 +28,7 @@ import {
 export interface AppliedVariant {
   id: string
   number: number
+  label?: string
 }
 
 const routeColors = ["#4c55a9", "#16796e", "#a26527", "#9d4777", "#526d32"]
@@ -45,19 +46,20 @@ function membership(
     : -1
   const highlighted =
     focusIndex >= 0 && !!ids?.includes(variants[focusIndex].id)
+  const pairComparison = variants.some(({ label }) => label !== undefined)
   const visible = members
     .slice(0, 3)
-    .map(({ number }) => `№${number}`)
+    .map(({ number, label }) => label ?? `№${number}`)
     .join(" · ")
   return {
-    text: members.length > 3 ? `${visible} · +${members.length - 3}` : visible,
+    text: pairComparison && members.length > 1 ? "" : members.length > 3 ? `${visible} · +${members.length - 3}` : visible,
     color: highlighted
       ? routeColors[variants.length > 5 ? 0 : focusIndex]
       : variants.length > 5
         ? normalColor
         : members.length > 1
           ? variants.length === 2
-            ? sharedColor
+            ? pairComparison ? normalColor : sharedColor
             : normalColor
           : (routeColors[variants.indexOf(members[0])] ?? normalColor),
     dimmed: focusIndex >= 0 && !highlighted,
@@ -222,7 +224,7 @@ function ComparisonLegend({
             setPinned(pinned === variant.id ? undefined : variant.id)
           }
         >
-          Сценарий №{variant.number}
+          {variant.label ? `Маршрут ${variant.label} · №${variant.number}` : `Сценарий №${variant.number}`}
         </button>
       ))}
       {comparison.length > 1 && (
