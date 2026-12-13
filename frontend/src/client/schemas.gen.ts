@@ -2981,12 +2981,105 @@ export const TransitionFilterSchema = {
             type: 'string',
             pattern: '\\S',
             title: 'To Activity'
+        },
+        exceeds_seconds: {
+            anyOf: [
+                {
+                    type: 'number',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Exceeds Seconds'
         }
     },
     additionalProperties: false,
     type: 'object',
     required: ['from_activity', 'to_activity'],
     title: 'TransitionFilter'
+} as const;
+
+export const TransitionSlaRequestSchema = {
+    properties: {
+        filters: {
+            '$ref': '#/components/schemas/AnalysisFilters'
+        },
+        rules: {
+            items: {
+                '$ref': '#/components/schemas/TransitionSlaRule'
+            },
+            type: 'array',
+            maxItems: 100,
+            minItems: 1,
+            title: 'Rules'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['rules'],
+    title: 'TransitionSlaRequest'
+} as const;
+
+export const TransitionSlaResultSchema = {
+    properties: {
+        from_activity: {
+            type: 'string',
+            pattern: '\\S',
+            title: 'From Activity'
+        },
+        to_activity: {
+            type: 'string',
+            pattern: '\\S',
+            title: 'To Activity'
+        },
+        threshold_seconds: {
+            type: 'number',
+            minimum: 0,
+            title: 'Threshold Seconds'
+        },
+        occurrence_count: {
+            type: 'integer',
+            title: 'Occurrence Count'
+        },
+        breach_count: {
+            type: 'integer',
+            title: 'Breach Count'
+        },
+        breached_case_count: {
+            type: 'integer',
+            title: 'Breached Case Count'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['from_activity', 'to_activity', 'threshold_seconds', 'occurrence_count', 'breach_count', 'breached_case_count'],
+    title: 'TransitionSlaResult'
+} as const;
+
+export const TransitionSlaRuleSchema = {
+    properties: {
+        from_activity: {
+            type: 'string',
+            pattern: '\\S',
+            title: 'From Activity'
+        },
+        to_activity: {
+            type: 'string',
+            pattern: '\\S',
+            title: 'To Activity'
+        },
+        threshold_seconds: {
+            type: 'number',
+            minimum: 0,
+            title: 'Threshold Seconds'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['from_activity', 'to_activity', 'threshold_seconds'],
+    title: 'TransitionSlaRule'
 } as const;
 
 export const UpdatePasswordSchema = {

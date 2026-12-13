@@ -3,7 +3,7 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
+import type { ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsEvaluateTransitionSlaData, LogsEvaluateTransitionSlaResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
 
 export class ImportsService {
     /**
@@ -27,7 +27,7 @@ export class ImportsService {
             }
         });
     }
-
+    
     /**
      * Preview Import
      * @param data The data for the request.
@@ -52,7 +52,7 @@ export class ImportsService {
             }
         });
     }
-
+    
     /**
      * Commit Import
      * @param data The data for the request.
@@ -84,7 +84,7 @@ export class ImportsService {
             }
         });
     }
-
+    
     /**
      * Upload Import
      * @param data The data for the request.
@@ -127,7 +127,7 @@ export class LoginService {
             }
         });
     }
-
+    
     /**
      * Test Token
      * Test access token
@@ -140,7 +140,7 @@ export class LoginService {
             url: '/api/v1/login/test-token'
         });
     }
-
+    
     /**
      * Recover Password
      * Password Recovery
@@ -161,7 +161,7 @@ export class LoginService {
             }
         });
     }
-
+    
     /**
      * Reset Password
      * Reset password
@@ -181,7 +181,7 @@ export class LoginService {
             }
         });
     }
-
+    
     /**
      * Recover Password Html Content
      * HTML Content for Password Recovery
@@ -226,7 +226,7 @@ export class LogsService {
             }
         });
     }
-
+    
     /**
      * Analyze Log
      * @param data The data for the request.
@@ -249,7 +249,30 @@ export class LogsService {
             }
         });
     }
-
+    
+    /**
+     * Evaluate Transition Sla
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.requestBody
+     * @returns TransitionSlaResult Successful Response
+     * @throws ApiError
+     */
+    public static evaluateTransitionSla(data: LogsEvaluateTransitionSlaData): CancelablePromise<LogsEvaluateTransitionSlaResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/logs/{log_id}/transition-sla',
+            path: {
+                log_id: data.logId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+    
     /**
      * Search Variants
      * @param data The data for the request.
@@ -272,7 +295,7 @@ export class LogsService {
             }
         });
     }
-
+    
     /**
      * Search Cases
      * @param data The data for the request.
@@ -295,7 +318,7 @@ export class LogsService {
             }
         });
     }
-
+    
     /**
      * Get Case Timeline
      * @param data The data for the request.
@@ -319,7 +342,7 @@ export class LogsService {
             }
         });
     }
-
+    
     /**
      * Get Board
      * @param data The data for the request.
@@ -339,7 +362,7 @@ export class LogsService {
             }
         });
     }
-
+    
     /**
      * Put Board
      * @param data The data for the request.
@@ -362,7 +385,7 @@ export class LogsService {
             }
         });
     }
-
+    
     /**
      * Get Catalog
      * @param data The data for the request.
@@ -382,7 +405,7 @@ export class LogsService {
             }
         });
     }
-
+    
     /**
      * Calculate Statistics
      * @param data The data for the request.
@@ -405,7 +428,7 @@ export class LogsService {
             }
         });
     }
-
+    
     /**
      * Drill Statistics
      * @param data The data for the request.
@@ -475,7 +498,7 @@ export class UsersService {
             }
         });
     }
-
+    
     /**
      * Create User
      * Create new user.
@@ -495,7 +518,7 @@ export class UsersService {
             }
         });
     }
-
+    
     /**
      * Read User Me
      * Get current user.
@@ -508,7 +531,7 @@ export class UsersService {
             url: '/api/v1/users/me'
         });
     }
-
+    
     /**
      * Delete User Me
      * Delete own user.
@@ -521,7 +544,7 @@ export class UsersService {
             url: '/api/v1/users/me'
         });
     }
-
+    
     /**
      * Update User Me
      * Update own user.
@@ -541,7 +564,7 @@ export class UsersService {
             }
         });
     }
-
+    
     /**
      * Update Password Me
      * Update own password.
@@ -561,7 +584,7 @@ export class UsersService {
             }
         });
     }
-
+    
     /**
      * Register User
      * Create new user without the need to be logged in.
@@ -581,7 +604,7 @@ export class UsersService {
             }
         });
     }
-
+    
     /**
      * Read User By Id
      * Get a specific user by id.
@@ -602,7 +625,7 @@ export class UsersService {
             }
         });
     }
-
+    
     /**
      * Update User
      * Update a user.
@@ -626,7 +649,7 @@ export class UsersService {
             }
         });
     }
-
+    
     /**
      * Delete User
      * Delete a user.
@@ -670,7 +693,7 @@ export class UtilsService {
             }
         });
     }
-
+    
     /**
      * Health Check
      * @returns boolean Successful Response

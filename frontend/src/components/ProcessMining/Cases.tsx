@@ -51,7 +51,8 @@ export function Cases({
           className="pm-btn pm-soft pm-transition-chip"
           onClick={clearTransition}
         >
-          Переход {transition.from_activity} → {transition.to_activity}{" "}
+          Переход {transition.from_activity} → {transition.to_activity}
+          {transition.exceeds_seconds != null && ` · дольше ${duration(transition.exceeds_seconds)}`}{" "}
           <FiX aria-hidden />
         </button>
       )}

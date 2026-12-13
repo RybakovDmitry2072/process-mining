@@ -26,6 +26,7 @@ import {
 import { type AppliedVariant, ProcessMap } from "./ProcessMap"
 import { DetailDrawer, Problem } from "./Shared"
 import { StatisticsBoardScreen } from "./statistics/StatisticsBoardScreen"
+import { TransitionSla, useTransitionSla } from "./TransitionSla"
 import { VariantComparison } from "./VariantComparison"
 import { VariantPanel } from "./VariantPanel"
 
@@ -192,6 +193,13 @@ export function AnalysisScreen({
   const showingDetail = !!edge || missingEdge
   const source = graph?.nodes.find(({ id }) => id === edge?.source)?.label
   const target = graph?.nodes.find(({ id }) => id === edge?.target)?.label
+  const sla = useTransitionSla(logId, frame?.filters)
+  const slaRule = sla.rules.find(
+    ({ from_activity, to_activity }) => from_activity === source && to_activity === target,
+  )
+  const slaResult = sla.report.data?.find(
+    ({ from_activity, to_activity }) => from_activity === source && to_activity === target,
+  )
   const summary = frame?.summary
   const filterChips = analysisFilterChips(filters)
   const review = useMemo(
@@ -415,6 +423,7 @@ export function AnalysisScreen({
                 graph={frame.graph}
                 layout={frame.layout}
                 comparison={comparison}
+                slaResults={sla.report.data}
                 focusedRoute={focusFrequent && !compareIds ? frame.frequent?.activities : undefined}
                 mode={mode}
                 activeEdge={activeEdge}
@@ -528,6 +537,22 @@ export function AnalysisScreen({
               >
                 Показать экземпляры
               </button>
+              <TransitionSla
+                key={`${edgeId(edge)}:${slaRule?.threshold_seconds ?? ""}`}
+                source={source}
+                target={target}
+                rule={slaRule}
+                result={slaResult}
+                pending={sla.report.isFetching}
+                error={sla.report.error}
+                retry={() => void sla.report.refetch()}
+                canAdd={sla.canAdd}
+                save={sla.update}
+                remove={(rule) => sla.update(rule, true)}
+                openBreaches={(seconds) => openCases({
+                  from_activity: source, to_activity: target, exceeds_seconds: seconds,
+                })}
+              />
             </section>
           )}
           {missingEdge && (

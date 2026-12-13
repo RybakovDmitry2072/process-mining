@@ -635,6 +635,27 @@ export type TopParams = {
 export type TransitionFilter = {
     from_activity: string;
     to_activity: string;
+    exceeds_seconds?: (number | null);
+};
+
+export type TransitionSlaRequest = {
+    filters?: AnalysisFilters;
+    rules: Array<TransitionSlaRule>;
+};
+
+export type TransitionSlaResult = {
+    from_activity: string;
+    to_activity: string;
+    threshold_seconds: number;
+    occurrence_count: number;
+    breach_count: number;
+    breached_case_count: number;
+};
+
+export type TransitionSlaRule = {
+    from_activity: string;
+    to_activity: string;
+    threshold_seconds: number;
 };
 
 export type UpdatePassword = {
@@ -836,6 +857,13 @@ export type LogsAnalyzeLogData = {
 };
 
 export type LogsAnalyzeLogResponse = (unknown);
+
+export type LogsEvaluateTransitionSlaData = {
+    logId: string;
+    requestBody: TransitionSlaRequest;
+};
+
+export type LogsEvaluateTransitionSlaResponse = (Array<TransitionSlaResult>);
 
 export type LogsSearchVariantsData = {
     logId: string;

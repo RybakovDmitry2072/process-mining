@@ -1628,3 +1628,13 @@
   overflow: auto;
   min-height: 0;
 }
+.pm-edge-sla {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--pm-line);
+}
+.pm-edge-sla form {
+  align-items: end;
+  flex-wrap: wrap;
+}

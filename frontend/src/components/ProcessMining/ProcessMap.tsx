@@ -15,6 +15,7 @@ import {
 import "@xyflow/react/dist/style.css"
 import type { ElkEdgeSection, ElkNode } from "elkjs/lib/elk-api.js"
 import { type CSSProperties, useMemo, useState } from "react"
+import type { TransitionSlaResult } from "@/client"
 import { CanvasControls } from "./CanvasControls"
 import { nodeHeight, nodeWidth } from "./graphLayout"
 import {
@@ -244,6 +245,7 @@ interface Props {
   pulse: number
   comparison: AppliedVariant[]
   focusedRoute?: string[]
+  slaResults?: TransitionSlaResult[]
   mode: "frequency" | "time"
   activeEdge: string | undefined
   showEdge: (edge: GraphEdge) => void
@@ -255,6 +257,7 @@ export function ProcessMap({
   pulse,
   comparison,
   focusedRoute,
+  slaResults,
   mode,
   activeEdge,
   showEdge,
@@ -331,6 +334,7 @@ export function ProcessMap({
 
   const edges = useMemo<MapEdge[]>(() => {
     const labels = new Map(graph.nodes.map((node) => [node.id, node.label]))
+    const breachCount = new Map(slaResults?.map((rule) => [JSON.stringify([rule.from_activity, rule.to_activity]), rule.breach_count]))
     const sections = new Map(
       layout.edges?.map((edge) => [edge.id, edge.sections?.[0]]),
     )
@@ -342,7 +346,9 @@ export function ProcessMap({
         ? { text: "", color: route.edges.has(id) ? routeColors[0] : normalColor, dimmed: !route.edges.has(id) }
         : membership(edge.variant_ids, comparison, focused)
       const selected = id === activeEdge
-      const color = selected && !member.text ? "#404bb1" : member.color
+      const breaches = breachCount.get(JSON.stringify([labels.get(edge.source), labels.get(edge.target)])) ?? 0
+      const color = breaches && !comparison.length ? "#a4480e"
+        : selected && !member.text ? "#404bb1" : member.color
       const width = Math.min(
         2.6,
         1.5 + Math.log10(Math.max(edge.occurrence_count, 1)) * 0.55,
@@ -373,7 +379,7 @@ export function ProcessMap({
               }
             },
           },
-          label: member.text ? `${metric}  |  ${member.text}` : metric,
+          label: [metric, member.text, breaches ? `SLA: ${number(breaches)}` : ""].filter(Boolean).join("  |  "),
           style: {
             stroke: color,
             "--pm-edge-width": selected ? 3 : width,
@@ -408,6 +414,7 @@ export function ProcessMap({
     pulse,
     showEdge,
     route,
+    slaResults,
   ])
 
   return (
