@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useForm, useWatch } from "react-hook-form"
 import { FiCheck, FiFileText, FiUploadCloud } from "react-icons/fi"
@@ -101,6 +101,30 @@ function suggestColumns(columns: PreviewColumn[]): Settings["columns"] {
   })
 }
 
+const timeRoles = ["occurred_at", "started_at", "ended_at"] as const
+
+function canQuickReview(preview: ImportPreviewResponse) {
+  const suggested = suggestColumns(preview.columns)
+  const mapping = getMapping(suggested)
+  if (!mapping) return false
+  const timeIndexes = timeRoles.flatMap((role) => {
+    const index = mapping[role]
+    return index == null ? [] : [index]
+  })
+  const ambiguous = [mapping.case_id, mapping.activity, ...timeIndexes].some(
+    (index) => {
+      const aliases = roleAliases[suggested[index].role] ?? []
+      return preview.columns.filter(({ name }) => aliases.includes(name.trim().toLowerCase())).length > 1
+    },
+  )
+  // The full wizard lets the user confirm the format of ambiguous short dates.
+  return !ambiguous && !preview.rows.some(({ values }) =>
+    timeIndexes.some((index) =>
+      /^\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?:\D|$)/.test(String(values[index] ?? "")),
+    ),
+  )
+}
+
 function getMapping(columns: Settings["columns"]): EventMapping | undefined {
   const index = (role: Role) =>
     columns.findIndex((column) => column.role === role)
@@ -195,6 +219,8 @@ function PreviewTable({
 
 export function ImportWizard() {
   const [step, setStep] = useState(0)
+  const navigate = useNavigate()
+  const [quickReview, setQuickReview] = useState(false)
   const [jobId, setJobId] = useState<string>()
   const [draft, setDraft] = useState<ImportUploadResponse>()
   const [source, setSource] = useState<ImportPreviewRequest["source"]>({})
@@ -309,9 +335,12 @@ export function ImportWizard() {
     (!!jobId && !jobExpired && job.data?.status !== "failed" && !completedLogId)
 
   useEffect(() => {
-    if (completedLogId)
-      void queryClient.invalidateQueries({ queryKey: ["logs"] })
-  }, [completedLogId, queryClient])
+    if (!completedLogId) return
+    void queryClient.invalidateQueries({ queryKey: ["logs"] })
+    if (quickReview) {
+      void navigate({ to: "/logs/$logId", params: { logId: completedLogId } })
+    }
+  }, [completedLogId, navigate, queryClient, quickReview])
 
   const sourceData = sourcePreview.data
   const previewErrors =
@@ -327,6 +356,7 @@ export function ImportWizard() {
   }
 
   function goTo(next: number) {
+    if (next !== 3) setQuickReview(false)
     if (
       step === 0 &&
       next === 1 &&
@@ -367,7 +397,7 @@ export function ImportWizard() {
     !sourceData || upload.isPending,
     !preview.data || previewErrors.length > 0,
     !mapping,
-    !preview.data || previewErrors.length > 0 || importing,
+    !preview.data || preview.isFetching || previewErrors.length > 0 || importing || !mapping,
   ][step]
 
   return (
@@ -526,6 +556,21 @@ export function ImportWizard() {
                       <>
                         <h2 className="pm-preview-title">Предпросмотр файла</h2>
                         <PreviewTable data={sourceData} />
+                        {canQuickReview(sourceData) && (
+                          <button
+                            type="button"
+                            className="pm-btn"
+                            onClick={() => {
+                              if (!getValues("columns").length) {
+                                setValue("columns", suggestColumns(sourceData.columns))
+                              }
+                              setQuickReview(true)
+                              setStep(3)
+                            }}
+                          >
+                            Проверить распознанные колонки
+                          </button>
+                        )}
                       </>
                     )}
                   </>
@@ -657,6 +702,27 @@ export function ImportWizard() {
                     </div>
                   </div>
                 )}
+                {quickReview && !importing && !completedLogId && (
+                  <section aria-label="Распознанные колонки">
+                    <ul>
+                      {columns.flatMap(({ role }, i) => role === "skip" ? [] : [
+                        <li key={i}>{roles[role]} · {sourceData?.columns[i]?.name}</li>,
+                      ])}
+                    </ul>
+                    {!!preview.data?.rows[0] && (
+                      <p className="pm-hint">
+                        Пример времени в UTC · {timeRoles.flatMap((role) => {
+                          const index = mapping?.[role]
+                          const value = index == null ? null : preview.data?.rows[0]?.typed_values?.[index]
+                          return value == null ? [] : [String(value)]
+                        }).join(" · ")}
+                      </p>
+                    )}
+                    <button type="button" className="pm-btn" onClick={() => goTo(1)}>
+                      Изменить сопоставление
+                    </button>
+                  </section>
+                )}
                 <ImportProgress
                   job={jobExpired ? undefined : job.data}
                   pending={importing}
@@ -714,7 +780,7 @@ export function ImportWizard() {
                   type="button"
                   className="pm-btn"
                   disabled={importing}
-                  onClick={() => goTo(step - 1)}
+                  onClick={() => goTo(quickReview ? 0 : step - 1)}
                 >
                   Назад
                 </button>
@@ -734,7 +800,7 @@ export function ImportWizard() {
                   disabled={blocked}
                   onClick={() => (step === 3 ? save.mutate() : goTo(step + 1))}
                 >
-                  {importing ? "Импортируем…" : nextLabels[step]}
+                  {importing ? "Импортируем…" : quickReview ? "Импортировать и открыть анализ" : nextLabels[step]}
                 </button>
               )}
             </footer>
