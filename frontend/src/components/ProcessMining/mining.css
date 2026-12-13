@@ -1514,27 +1514,38 @@
 .pm-map-review {
   position: relative;
   z-index: 1;
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
   margin: 0 12px;
-  padding: 6px 12px 8px;
+  padding: 6px 12px;
   border-radius: 8px;
   background: var(--pm-surface, white);
 }
-.pm-map-review-heading,
-.pm-map-review-body {
+.pm-map-review-content {
+  flex: 1 1 225px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pm-map-review-actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.pm-map-review-body {
-  flex-wrap: wrap;
-}
-.pm-map-review-close {
   flex: none;
-  width: 30px;
-  height: 30px;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding: 2px;
+  overflow-x: auto;
+}
+.pm-map-review-actions > button {
+  flex: none;
+  min-height: 34px;
+  white-space: nowrap;
+}
+.pm-map-review-actions > .pm-btn {
+  padding: 5px 8px;
+  font-size: 12px;
 }
 .pm-map-view-menu {
   position: relative;
