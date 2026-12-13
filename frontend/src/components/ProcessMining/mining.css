@@ -1600,3 +1600,7 @@
 .pm-analysis-filter-panel .pm-filter-actions {
   grid-column: 1 / -1;
 }
+.pm-analysis-filter-panel .pm-filter-presets {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+}

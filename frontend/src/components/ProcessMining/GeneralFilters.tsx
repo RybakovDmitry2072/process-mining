@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useId, useRef, useState } from "react"
 import type { AnalysisFilters } from "@/client"
 
 interface Props {
@@ -7,6 +7,7 @@ interface Props {
   apply: (filters: AnalysisFilters) => void
   close: () => void
   title?: string | null
+  presets?: boolean
 }
 
 export function GeneralFilters({
@@ -14,10 +15,14 @@ export function GeneralFilters({
   activities,
   apply,
   close,
+  presets = false,
   title = "Фильтры карты и экземпляров",
 }: Props) {
   const labelId = useId()
   const [error, setError] = useState("")
+  const minDurationInput = useRef<HTMLInputElement>(null)
+  const repeatInput = useRef<HTMLInputElement>(null)
+  const repeatCountInput = useRef<HTMLInputElement>(null)
   const attribute = filters.case_attribute
   return (
     <form
@@ -91,6 +96,24 @@ export function GeneralFilters({
       }}
     >
       {title && <h2>{title}</h2>}
+      {presets && (
+        <div className="pm-inline pm-filter-presets" aria-label="Быстрые фильтры">
+          <button type="button" className="pm-btn" onClick={() => {
+            if (!minDurationInput.current) return
+            minDurationInput.current.value = String(48 * 60)
+            minDurationInput.current.focus()
+          }}>
+            Долгие экземпляры · от 48 ч
+          </button>
+          <button type="button" className="pm-btn" onClick={() => {
+            if (!repeatCountInput.current) return
+            repeatCountInput.current.value = "2"
+            repeatInput.current?.focus()
+          }}>
+            Повтор действия
+          </button>
+        </div>
+      )}
       <fieldset>
         <legend>Дата первого события</legend>
         <div className="pm-field-pair">
@@ -135,6 +158,7 @@ export function GeneralFilters({
               type="number"
               min={0}
               step="any"
+              ref={minDurationInput}
               name="min_duration"
               defaultValue={
                 filters.min_duration_seconds != null
@@ -165,16 +189,18 @@ export function GeneralFilters({
           <label>
             Действие
             <input
+              ref={repeatInput}
               name="repeat"
               list={labelId}
               defaultValue={filters.activity_repetition?.activity ?? ""}
             />
           </label>
           <label>
-            Минимум повторений
+            Минимум появлений
             <input
               type="number"
               min={1}
+              ref={repeatCountInput}
               name="repeat_count"
               defaultValue={filters.activity_repetition?.min_count ?? 2}
             />

@@ -556,6 +556,7 @@ export function AnalysisScreen({
           <GeneralFilters
             key={JSON.stringify(filters)}
             title="Фильтры карты и экземпляров"
+            presets
             close={() => setFiltersOpen(false)}
             filters={filters}
             activities={allActivities.data ?? []}
