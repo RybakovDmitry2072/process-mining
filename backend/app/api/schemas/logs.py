@@ -17,6 +17,7 @@ class TransitionFilter(BaseModel):
 
     from_activity: NonBlankString
     to_activity: NonBlankString
+    exceeds_seconds: DurationSeconds | None = None
 
 
 class CaseAttributeFilter(BaseModel):
@@ -76,6 +77,24 @@ class FilteredLogRequest(BaseModel):
 
 class AnalysisRequest(FilteredLogRequest):
     include_variants: StrictBool = True
+
+
+class TransitionSlaRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_activity: NonBlankString
+    to_activity: NonBlankString
+    threshold_seconds: DurationSeconds
+
+
+class TransitionSlaRequest(FilteredLogRequest):
+    rules: list[TransitionSlaRule] = Field(min_length=1, max_length=100)
+
+
+class TransitionSlaResult(TransitionSlaRule):
+    occurrence_count: int
+    breach_count: int
+    breached_case_count: int
 
 
 class VariantFilters(BaseModel):

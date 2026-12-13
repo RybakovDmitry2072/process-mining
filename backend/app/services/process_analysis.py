@@ -138,6 +138,16 @@ def event_order_key(event: Event) -> tuple[datetime, bool, int, int]:
     )
 
 
+def iter_transition_intervals(
+    events: Sequence[Event],
+) -> Iterator[tuple[Transition, float]]:
+    for previous, current in zip(events, events[1:], strict=False):
+        yield (
+            (previous.activity, current.activity),
+            (current.occurred_at - previous.occurred_at).total_seconds(),
+        )
+
+
 def iter_filtered_cases(
     events: Sequence[Event],
     *,
@@ -151,6 +161,9 @@ def iter_filtered_cases(
 
     checks = build_case_checks(filters, journal_timezone)
     attributes_by_id = case_attributes or {}
+    transition = filters.transition
+    threshold = transition.exceeds_seconds if transition else None
+    target = (transition.from_activity, transition.to_activity) if transition else None
     for case_ref, case_events in events_by_case.items():
         case_events.sort(key=event_order_key)
         activities = tuple(event.activity for event in case_events)
@@ -160,8 +173,14 @@ def iter_filtered_cases(
             last_event_at=case_events[-1].occurred_at,
             attributes=attributes_by_id.get(case_ref, {}),
         )
-        if all(check(trace) for check in checks):
-            yield trace, case_events
+        if not all(check(trace) for check in checks):
+            continue
+        if threshold is not None and not any(
+            edge == target and interval > threshold
+            for edge, interval in iter_transition_intervals(case_events)
+        ):
+            continue
+        yield trace, case_events
 
 
 def collect_analysis_stats(
@@ -179,9 +198,7 @@ def collect_analysis_stats(
         )
 
         case_edges = set()
-        for previous, current in zip(case_events, case_events[1:], strict=False):
-            edge = (previous.activity, current.activity)
-            interval = (current.occurred_at - previous.occurred_at).total_seconds()
+        for edge, interval in iter_transition_intervals(case_events):
             stats.edge_intervals.setdefault(edge, []).append(interval)
             case_edges.add(edge)
 

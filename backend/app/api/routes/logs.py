@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Annotated
 from uuid import UUID
 
@@ -12,6 +13,8 @@ from app.api.schemas.logs import (
     CaseSearchResponse,
     CaseTimelineResponse,
     LogListResponse,
+    TransitionSlaRequest,
+    TransitionSlaResult,
     VariantSearchRequest,
     VariantSearchResponse,
 )
@@ -22,6 +25,7 @@ from app.services.event_logs import (
     search_event_log_variants,
 )
 from app.services.process_cases import load_case_timeline, search_log_cases
+from app.services.process_rules import analyze_log_rules, summarize_transition_sla
 
 router = APIRouter(prefix="/logs", tags=["logs"], route_class=LogsRoute)
 
@@ -50,6 +54,22 @@ async def analyze_log(
     request = body or AnalysisRequest()
     return await analyze_event_log(
         session, log, request.filters, include_variants=request.include_variants
+    )
+
+
+@router.post("/{log_id}/transition-sla", response_model=list[TransitionSlaResult])
+async def evaluate_transition_sla(
+    log_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+    body: TransitionSlaRequest,
+) -> list[TransitionSlaResult] | JSONResponse:
+    log = await get_owned_log(session, log_id, current_user.id)
+    if log is None:
+        return not_found("Журнал не найден.")
+
+    return await analyze_log_rules(
+        session, log, body.filters, partial(summarize_transition_sla, body.rules)
     )
 
 
