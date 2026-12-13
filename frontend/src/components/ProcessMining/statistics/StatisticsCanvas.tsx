@@ -11,6 +11,7 @@ import {
 import { createContext, useContext, useEffect, useState } from "react"
 import { FiList, FiSettings } from "react-icons/fi"
 import type { Layout } from "@/client"
+import { useColorMode } from "@/components/ui/color-mode"
 import { CanvasControls } from "../CanvasControls"
 import { widgetSubtitle, widgetTitle } from "./catalog"
 import { StatisticsChart } from "./StatisticsChart"
@@ -122,6 +123,7 @@ export function StatisticsCanvas({
   viewport: Viewport
   updateViewport: (viewport: Viewport) => void
 }) {
+  const { colorMode } = useColorMode()
   const [nodes, setNodes, applyChanges] = useNodesState<CardNode>(
     widgets.map((widget) => toNode(widget)),
   )
@@ -148,6 +150,7 @@ export function StatisticsCanvas({
   return (
     <CanvasContext.Provider value={options}>
       <ReactFlow<CardNode>
+        colorMode={colorMode}
         nodes={nodes}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
@@ -163,7 +166,7 @@ export function StatisticsCanvas({
         preventScrolling={false}
         zoomOnDoubleClick={false}
       >
-        <Background color="#dce2ee" gap={22} size={1} />
+        <Background color="var(--pm-grid)" gap={22} size={1} />
         <CanvasControls
           canFit={widgets.length > 0 && !options.disabled}
           onCommitViewport={updateViewport}

@@ -16,6 +16,7 @@ import "@xyflow/react/dist/style.css"
 import type { ElkEdgeSection, ElkNode } from "elkjs/lib/elk-api.js"
 import { type CSSProperties, useMemo, useState } from "react"
 import type { TransitionSlaResult } from "@/client"
+import { useColorMode } from "@/components/ui/color-mode"
 import { CanvasControls } from "./CanvasControls"
 import { type LayoutDirection, nodeHeight, nodeWidth } from "./graphLayout"
 import { MapDetailSlider } from "./MapDetailSlider"
@@ -33,9 +34,22 @@ export interface AppliedVariant {
   label?: string
 }
 
-const routeColors = ["#4c55a9", "#16796e", "#a26527", "#9d4777", "#526d32"]
-const sharedColor = "#6b4c91"
-const normalColor = "#7988aa"
+const edgePalettes = {
+  light: {
+    routes: ["#4c55a9", "#16796e", "#a26527", "#9d4777", "#526d32"],
+    shared: "#6b4c91",
+    normal: "#7988aa",
+    selected: "#404bb1",
+    breach: "#a4480e",
+  },
+  dark: {
+    routes: ["#a4afff", "#6bd4c4", "#f0b879", "#eea2cc", "#b4d38b"],
+    shared: "#c5a5ef",
+    normal: "#a1b0cc",
+    selected: "#b3baff",
+    breach: "#ffb87c",
+  },
+}
 const sharedFocus = "shared-transitions"
 
 function matchesFocus(ids: string[] | undefined, focus: string) {
@@ -45,6 +59,7 @@ function matchesFocus(ids: string[] | undefined, focus: string) {
 function membership(
   ids: string[] | undefined,
   variants: AppliedVariant[],
+  palette: typeof edgePalettes.light,
   focused?: string,
 ) {
   const members = variants.filter(({ id }) => ids?.includes(id))
@@ -71,16 +86,16 @@ function membership(
           : visible,
     color:
       highlighted && focusIndex >= 0
-        ? routeColors[variants.length > 5 ? 0 : focusIndex]
+        ? palette.routes[variants.length > 5 ? 0 : focusIndex]
         : variants.length > 5
-          ? normalColor
+          ? palette.normal
           : members.length > 1
             ? variants.length === 2
               ? pairComparison
-                ? normalColor
-                : sharedColor
-              : normalColor
-            : (routeColors[variants.indexOf(members[0])] ?? normalColor),
+                ? palette.normal
+                : palette.shared
+              : palette.normal
+            : (palette.routes[variants.indexOf(members[0])] ?? palette.normal),
     dimmed: focused !== undefined && !highlighted,
   }
 }
@@ -253,6 +268,8 @@ export function ProcessMap({
   activeEdge,
   showEdge,
 }: Props) {
+  const { colorMode } = useColorMode()
+  const palette = edgePalettes[colorMode === "dark" ? "dark" : "light"]
   const [mapFocus, setMapFocus] = useState("")
   const canShowShared =
     comparison.length > 1 &&
@@ -374,15 +391,20 @@ export function ProcessMap({
                   focusedRoute && route
                     ? {
                         text: "",
-                        color: routeColors[0],
+                        color: palette.routes[0],
                         dimmed: !route.nodes.has(node.id),
                       }
                     : focused === sharedFocus
                       ? {
-                          ...membership(node.variant_ids, comparison),
+                          ...membership(node.variant_ids, comparison, palette),
                           dimmed: !sharedNodes.has(node.id),
                         }
-                      : membership(node.variant_ids, comparison, focused),
+                      : membership(
+                          node.variant_ids,
+                          comparison,
+                          palette,
+                          focused,
+                        ),
                 active:
                   node.id === selectedEdge?.source ||
                   node.id === selectedEdge?.target,
@@ -401,6 +423,7 @@ export function ProcessMap({
     route,
     focusedRoute,
     sharedNodes,
+    palette,
   ])
 
   const edges = useMemo<MapEdge[]>(() => {
@@ -422,10 +445,10 @@ export function ProcessMap({
         focusedRoute && route
           ? {
               text: "",
-              color: route.edges.has(id) ? routeColors[0] : normalColor,
+              color: route.edges.has(id) ? palette.routes[0] : palette.normal,
               dimmed: !route.edges.has(id),
             }
-          : membership(edge.variant_ids, comparison, focused)
+          : membership(edge.variant_ids, comparison, palette, focused)
       const selected = id === activeEdge
       const breaches =
         breachCount.get(
@@ -433,9 +456,9 @@ export function ProcessMap({
         ) ?? 0
       const color =
         breaches && !comparison.length
-          ? "#a4480e"
+          ? palette.breach
           : selected && !member.text
-            ? "#404bb1"
+            ? palette.selected
             : member.color
       const width = Math.min(
         2.6,
@@ -492,7 +515,10 @@ export function ProcessMap({
             fontSize: 12,
             pointerEvents: "none",
           },
-          labelBgStyle: { fill: "#fff", stroke: selected ? color : "#dce1ec" },
+          labelBgStyle: {
+            fill: "var(--pm-surface)",
+            stroke: selected ? color : "var(--pm-line)",
+          },
           zIndex: selected ? 3 : member.dimmed ? 0 : 1,
         },
       ]
@@ -510,6 +536,7 @@ export function ProcessMap({
     route,
     slaResults,
     focusedRoute,
+    palette,
   ])
 
   return (
@@ -558,6 +585,7 @@ export function ProcessMap({
         )}
       </div>
       <ReactFlow<MapNode, MapEdge>
+        colorMode={colorMode}
         nodes={nodes}
         edges={edges}
         elementsSelectable={false}
@@ -578,7 +606,7 @@ export function ProcessMap({
           if (edge.data) showEdge(edge.data.item)
         }}
       >
-        <Background color="#dce2ee" gap={22} size={1} />
+        <Background color="var(--pm-grid)" gap={22} size={1} />
         {(nodes.length > 14 || edges.length > 24) && (
           <MiniMap
             className="pm-map-minimap"

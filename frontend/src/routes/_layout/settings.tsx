@@ -1,9 +1,11 @@
 import { Tabs } from "@chakra-ui/react"
 import { createFileRoute } from "@tanstack/react-router"
+import { FiMoon, FiSun } from "react-icons/fi"
 
 import { MiningHeader } from "@/components/ProcessMining/Shared"
 import ChangePassword from "@/components/UserSettings/ChangePassword"
 import UserInformation from "@/components/UserSettings/UserInformation"
+import { useColorMode } from "@/components/ui/color-mode"
 import useAuth from "@/hooks/useAuth"
 
 const tabsConfig = [
@@ -17,12 +19,20 @@ export const Route = createFileRoute("/_layout/settings")({
 
 function UserSettings() {
   const { user: currentUser } = useAuth()
+  const { colorMode, toggleColorMode } = useColorMode()
+  const dark = colorMode === "dark"
 
   return (
     <div className="pm">
       <MiningHeader />
       <main className="pm-page pm-account-page">
-        <h1>Мой профиль</h1>
+        <div className="pm-account-toolbar">
+          <h1>Мой профиль</h1>
+          <button type="button" className="pm-btn" onClick={toggleColorMode}>
+            {dark ? <FiSun aria-hidden /> : <FiMoon aria-hidden />}
+            {dark ? "Светлая тема" : "Тёмная тема"}
+          </button>
+        </div>
         {currentUser ? (
           <section className="pm-card pm-account-card">
             <Tabs.Root defaultValue="my-profile" variant="subtle">

@@ -14,7 +14,7 @@
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  background: #f7f8fc;
+  background: var(--pm-canvas);
   color: var(--pm-text);
 }
 
@@ -42,7 +42,7 @@
   padding: 5px 8px;
   border: 1px solid var(--pm-line);
   border-radius: 6px;
-  background: white;
+  background: var(--pm-surface);
   color: var(--pm-muted);
   font-size: 12px;
   pointer-events: none;
@@ -67,9 +67,9 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  border: 1px solid #e8c479;
+  border: 1px solid var(--pm-warning-line);
   border-radius: 8px;
-  background: #fff8e6;
+  background: var(--pm-warning-soft);
   padding: 8px 12px;
 }
 
@@ -117,7 +117,7 @@
   flex-direction: column;
   border: 1px solid var(--pm-line);
   border-radius: 12px;
-  background: white;
+  background: var(--pm-surface);
   box-shadow: 0 3px 12px #17223514;
 }
 .pm-stat-canvas .react-flow__node.selected .pm-stat-card {
@@ -127,7 +127,7 @@
 .pm-stat-card .pm-stat-resize-handle {
   width: 9px;
   height: 9px;
-  border-color: white;
+  border-color: var(--pm-surface);
   background: var(--pm-primary);
 }
 .pm-stat-card-header {
@@ -214,7 +214,7 @@
   fill: var(--pm-primary);
 }
 .pm-stat-point {
-  stroke: white;
+  stroke: var(--pm-surface);
   stroke-width: 2px;
   fill: var(--pm-primary);
 }
@@ -362,7 +362,7 @@
 .pm-explore-table th {
   position: sticky;
   top: 0;
-  background: white;
+  background: var(--pm-surface);
 }
 .pm-explore-table .pm-btn {
   justify-content: flex-start;

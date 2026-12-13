@@ -22,6 +22,34 @@ test("Profile and admin open different Process Mining screens", async ({
   ).toBeVisible()
 })
 
+test("Profile switches the theme and keeps it across pages and reloads", async ({
+  page,
+}) => {
+  await page.goto("/settings")
+  await page.getByRole("button", { name: "Тёмная тема" }).click()
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/)
+  await expect(page.locator(".pm-account-card")).toHaveCSS(
+    "background-color",
+    "rgb(27, 37, 53)",
+  )
+
+  await page.goto("/logs")
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/)
+  await page.reload()
+  await expect(page.locator(".pm")).toHaveCSS(
+    "background-color",
+    "rgb(16, 23, 36)",
+  )
+
+  await page.goto("/settings")
+  await page.getByRole("button", { name: "Светлая тема" }).click()
+  await expect(page.locator("html")).toHaveClass(/\blight\b/)
+  await expect(page.locator(".pm-account-card")).toHaveCSS(
+    "background-color",
+    "rgb(255, 255, 255)",
+  )
+})
+
 // User Information
 
 test("My profile tab is active by default", async ({ page }) => {
