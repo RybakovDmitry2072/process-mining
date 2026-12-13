@@ -505,13 +505,6 @@
 .pm-filter-anchor {
   position: relative;
 }
-.pm-filter-dismiss {
-  position: fixed;
-  inset: 60px 0 0;
-  z-index: 1;
-  width: 100%;
-  background: transparent;
-}
 .pm-filter-content {
   position: absolute;
   right: 0;
@@ -524,7 +517,8 @@
   visibility: hidden;
   pointer-events: none;
 }
-.pm-general-filters {
+.pm-general-filters,
+.pm-stat-catalog-panel {
   max-height: calc(100dvh - 105px);
   overflow: auto;
   display: grid;
@@ -1347,7 +1341,10 @@
 
 .pm-import-progress-stage {
   display: grid;
-  grid-template-columns: 30px minmax(0, 145px) minmax(30px, 1fr) minmax(0, 132px);
+  grid-template-columns: 30px minmax(0, 145px) minmax(30px, 1fr) minmax(
+      0,
+      132px
+    );
   align-items: center;
   gap: 14px;
   min-height: 60px;
