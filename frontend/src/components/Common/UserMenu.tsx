@@ -1,59 +1,51 @@
-import { Box, Button, Flex, Text } from "@chakra-ui/react"
+import { Button } from "@chakra-ui/react"
 import { Link } from "@tanstack/react-router"
-import { FaUserAstronaut } from "react-icons/fa"
-import { FiLogOut, FiUser } from "react-icons/fi"
+import { FiLogOut, FiUser, FiUsers } from "react-icons/fi"
 
 import useAuth from "@/hooks/useAuth"
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "../ui/menu"
 
-const UserMenu = () => {
+export default function UserMenu() {
   const { user, logout } = useAuth()
-
-  const handleLogout = async () => {
-    logout()
-  }
+  const initials = (
+    user?.full_name
+      ?.trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join("") ||
+    user?.email.slice(0, 2) ||
+    "PM"
+  ).toUpperCase()
 
   return (
-    <>
-      {/* Desktop */}
-      <Flex>
-        <MenuRoot>
-          <MenuTrigger asChild p={2}>
-            <Button data-testid="user-menu" variant="solid" maxW="sm" truncate>
-              <FaUserAstronaut fontSize="18" />
-              <Text>{user?.full_name || "User"}</Text>
-            </Button>
-          </MenuTrigger>
-
-          <MenuContent>
-            <Link to="/settings">
-              <MenuItem
-                closeOnSelect
-                value="user-settings"
-                gap={2}
-                py={2}
-                style={{ cursor: "pointer" }}
-              >
-                <FiUser fontSize="18px" />
-                <Box flex="1">My Profile</Box>
-              </MenuItem>
+    <MenuRoot>
+      <MenuTrigger asChild>
+        <Button
+          data-testid="user-menu"
+          className="pm-avatar"
+          aria-label="Меню пользователя"
+        >
+          {initials}
+        </Button>
+      </MenuTrigger>
+      <MenuContent>
+        <MenuItem asChild value="user-settings" gap={2}>
+          <Link to="/settings">
+            <FiUser aria-hidden="true" /> Мой профиль
+          </Link>
+        </MenuItem>
+        {user?.is_superuser && (
+          <MenuItem asChild value="admin" gap={2}>
+            <Link to="/admin" search={{ page: 1 }}>
+              <FiUsers aria-hidden="true" /> Админка
             </Link>
-
-            <MenuItem
-              value="logout"
-              gap={2}
-              py={2}
-              onClick={handleLogout}
-              style={{ cursor: "pointer" }}
-            >
-              <FiLogOut />
-              Log Out
-            </MenuItem>
-          </MenuContent>
-        </MenuRoot>
-      </Flex>
-    </>
+          </MenuItem>
+        )}
+        <MenuItem value="logout" gap={2} onClick={logout}>
+          <FiLogOut aria-hidden="true" /> Выйти
+        </MenuItem>
+      </MenuContent>
+    </MenuRoot>
   )
 }
-
-export default UserMenu

@@ -133,6 +133,28 @@ export type ImportCommitResponse = {
     warnings: Array<ImportWarning>;
 };
 
+export type ImportCounter = {
+    done?: number;
+    total?: (number | null);
+};
+
+export type ImportJobReceipt = {
+    job_id: string;
+};
+
+export type ImportJobResponse = {
+    job_id: string;
+    status?: 'queued' | 'running' | 'completed' | 'failed';
+    stage?: 'reading' | 'validating' | 'saving';
+    progress?: ImportProgress;
+    result?: (ImportCommitResponse | null);
+    error?: (InvalidEventRowsResponse | ImportUploadError | null);
+};
+
+export type status = 'queued' | 'running' | 'completed' | 'failed';
+
+export type stage = 'reading' | 'validating' | 'saving';
+
 export type ImportPreviewRequest = {
     source: (CsvSource | XlsxSource);
     mapping?: (EventMapping | null);
@@ -145,6 +167,12 @@ export type ImportPreviewRequest = {
 export type ImportPreviewResponse = {
     columns: Array<PreviewColumn>;
     rows: Array<PreviewRow>;
+};
+
+export type ImportProgress = {
+    reading?: ImportCounter;
+    validating?: ImportCounter;
+    saving?: ImportCounter;
 };
 
 export type ImportUploadError = {
@@ -364,6 +392,12 @@ export type XlsxSource = {
     sheet_name: string;
 };
 
+export type ImportsGetImportJobData = {
+    jobId: string;
+};
+
+export type ImportsGetImportJobResponse = (ImportJobResponse);
+
 export type ImportsPreviewImportData = {
     importId: string;
     requestBody: ImportPreviewRequest;
@@ -372,11 +406,12 @@ export type ImportsPreviewImportData = {
 export type ImportsPreviewImportResponse = (ImportPreviewResponse);
 
 export type ImportsCommitImportData = {
+    background?: boolean;
     importId: string;
     requestBody: ImportCommitRequest;
 };
 
-export type ImportsCommitImportResponse = (ImportCommitResponse);
+export type ImportsCommitImportResponse = (ImportCommitResponse | ImportJobReceipt);
 
 export type ImportsUploadImportData = {
     formData: Body_imports_upload_import;

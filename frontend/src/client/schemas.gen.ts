@@ -708,6 +708,94 @@ export const ImportCommitResponseSchema = {
     title: 'ImportCommitResponse'
 } as const;
 
+export const ImportCounterSchema = {
+    properties: {
+        done: {
+            type: 'integer',
+            title: 'Done',
+            default: 0
+        },
+        total: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Total'
+        }
+    },
+    type: 'object',
+    title: 'ImportCounter'
+} as const;
+
+export const ImportJobReceiptSchema = {
+    properties: {
+        job_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Job Id'
+        }
+    },
+    type: 'object',
+    required: ['job_id'],
+    title: 'ImportJobReceipt'
+} as const;
+
+export const ImportJobResponseSchema = {
+    properties: {
+        job_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Job Id'
+        },
+        status: {
+            type: 'string',
+            enum: ['queued', 'running', 'completed', 'failed'],
+            title: 'Status',
+            default: 'queued'
+        },
+        stage: {
+            type: 'string',
+            enum: ['reading', 'validating', 'saving'],
+            title: 'Stage',
+            default: 'reading'
+        },
+        progress: {
+            '$ref': '#/components/schemas/ImportProgress'
+        },
+        result: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/ImportCommitResponse'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        error: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/InvalidEventRowsResponse'
+                },
+                {
+                    '$ref': '#/components/schemas/ImportUploadError'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Error'
+        }
+    },
+    type: 'object',
+    required: ['job_id'],
+    title: 'ImportJobResponse'
+} as const;
+
 export const ImportPreviewRequestSchema = {
     properties: {
         source: {
@@ -782,6 +870,22 @@ export const ImportPreviewResponseSchema = {
     type: 'object',
     required: ['columns', 'rows'],
     title: 'ImportPreviewResponse'
+} as const;
+
+export const ImportProgressSchema = {
+    properties: {
+        reading: {
+            '$ref': '#/components/schemas/ImportCounter'
+        },
+        validating: {
+            '$ref': '#/components/schemas/ImportCounter'
+        },
+        saving: {
+            '$ref': '#/components/schemas/ImportCounter'
+        }
+    },
+    type: 'object',
+    title: 'ImportProgress'
 } as const;
 
 export const ImportUploadErrorSchema = {

@@ -1,7 +1,6 @@
 import { Box, Button, Container, Heading, VStack } from "@chakra-ui/react"
 import { useMutation } from "@tanstack/react-query"
 import { type SubmitHandler, useForm } from "react-hook-form"
-import { FiLock } from "react-icons/fi"
 
 import { type ApiError, type UpdatePassword, UsersService } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
@@ -29,7 +28,7 @@ const ChangePassword = () => {
     mutationFn: (data: UpdatePassword) =>
       UsersService.updatePasswordMe({ requestBody: data }),
     onSuccess: () => {
-      showSuccessToast("Password updated successfully.")
+      showSuccessToast("Пароль обновлён.")
       reset()
     },
     onError: (err: ApiError) => {
@@ -44,34 +43,43 @@ const ChangePassword = () => {
   return (
     <Container maxW="full">
       <Heading size="sm" py={4}>
-        Change Password
+        Изменение пароля
       </Heading>
-      <Box as="form" onSubmit={handleSubmit(onSubmit)}>
+      <Box
+        className="pm-password-form"
+        as="form"
+        onSubmit={handleSubmit(onSubmit)}
+      >
         <VStack gap={4} w={{ base: "100%", md: "sm" }}>
           <PasswordInput
             type="current_password"
-            startElement={<FiLock />}
             {...register("current_password", passwordRules())}
-            placeholder="Current Password"
+            placeholder="Текущий пароль"
+            autoComplete="current-password"
             errors={errors}
           />
           <PasswordInput
             type="new_password"
-            startElement={<FiLock />}
             {...register("new_password", passwordRules())}
-            placeholder="New Password"
+            placeholder="Новый пароль"
+            autoComplete="new-password"
             errors={errors}
           />
           <PasswordInput
             type="confirm_password"
-            startElement={<FiLock />}
             {...register("confirm_password", confirmPasswordRules(getValues))}
-            placeholder="Confirm Password"
+            placeholder="Повторите новый пароль"
+            autoComplete="new-password"
             errors={errors}
           />
         </VStack>
-        <Button variant="solid" mt={4} type="submit" loading={isSubmitting}>
-          Save
+        <Button
+          className="pm-btn pm-primary"
+          mt={4}
+          type="submit"
+          loading={isSubmitting}
+        >
+          Сохранить
         </Button>
       </Box>
     </Container>

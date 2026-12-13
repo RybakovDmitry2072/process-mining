@@ -1,18 +1,20 @@
-import { Badge, Container, Flex, Heading, Table } from "@chakra-ui/react"
+import { Badge, Flex, Table } from "@chakra-ui/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { z } from "zod"
 
 import { type UserPublic, UsersService } from "@/client"
 import AddUser from "@/components/Admin/AddUser"
 import { UserActionsMenu } from "@/components/Common/UserActionsMenu"
 import PendingUsers from "@/components/Pending/PendingUsers"
+import { MiningHeader } from "@/components/ProcessMining/Shared"
 import {
   PaginationItems,
   PaginationNextTrigger,
   PaginationPrevTrigger,
   PaginationRoot,
 } from "@/components/ui/pagination.tsx"
+import useAuth from "@/hooks/useAuth"
 
 const usersSearchSchema = z.object({
   page: z.number().catch(1),
@@ -60,44 +62,48 @@ function UsersTable() {
 
   return (
     <>
-      <Table.Root size={{ base: "sm", md: "md" }}>
-        <Table.Header>
-          <Table.Row>
-            <Table.ColumnHeader w="sm">Full name</Table.ColumnHeader>
-            <Table.ColumnHeader w="sm">Email</Table.ColumnHeader>
-            <Table.ColumnHeader w="sm">Role</Table.ColumnHeader>
-            <Table.ColumnHeader w="sm">Status</Table.ColumnHeader>
-            <Table.ColumnHeader w="sm">Actions</Table.ColumnHeader>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {users?.map((user) => (
-            <Table.Row key={user.id} opacity={isPlaceholderData ? 0.5 : 1}>
-              <Table.Cell color={!user.full_name ? "gray" : "inherit"}>
-                {user.full_name || "N/A"}
-                {currentUser?.id === user.id && (
-                  <Badge ml="1" colorScheme="teal">
-                    You
-                  </Badge>
-                )}
-              </Table.Cell>
-              <Table.Cell truncate maxW="sm">
-                {user.email}
-              </Table.Cell>
-              <Table.Cell>
-                {user.is_superuser ? "Superuser" : "User"}
-              </Table.Cell>
-              <Table.Cell>{user.is_active ? "Active" : "Inactive"}</Table.Cell>
-              <Table.Cell>
-                <UserActionsMenu
-                  user={user}
-                  disabled={currentUser?.id === user.id}
-                />
-              </Table.Cell>
+      <Table.ScrollArea>
+        <Table.Root size={{ base: "sm", md: "md" }}>
+          <Table.Header>
+            <Table.Row>
+              <Table.ColumnHeader w="sm">Имя</Table.ColumnHeader>
+              <Table.ColumnHeader w="sm">Email</Table.ColumnHeader>
+              <Table.ColumnHeader w="sm">Роль</Table.ColumnHeader>
+              <Table.ColumnHeader w="sm">Статус</Table.ColumnHeader>
+              <Table.ColumnHeader w="sm">Действия</Table.ColumnHeader>
             </Table.Row>
-          ))}
-        </Table.Body>
-      </Table.Root>
+          </Table.Header>
+          <Table.Body>
+            {users?.map((user) => (
+              <Table.Row key={user.id} opacity={isPlaceholderData ? 0.5 : 1}>
+                <Table.Cell color={!user.full_name ? "gray" : "inherit"}>
+                  {user.full_name || "—"}
+                  {currentUser?.id === user.id && (
+                    <Badge ml="1" colorScheme="teal">
+                      Вы
+                    </Badge>
+                  )}
+                </Table.Cell>
+                <Table.Cell truncate maxW="sm">
+                  {user.email}
+                </Table.Cell>
+                <Table.Cell>
+                  {user.is_superuser ? "Администратор" : "Пользователь"}
+                </Table.Cell>
+                <Table.Cell>
+                  {user.is_active ? "Активен" : "Неактивен"}
+                </Table.Cell>
+                <Table.Cell>
+                  <UserActionsMenu
+                    user={user}
+                    disabled={currentUser?.id === user.id}
+                  />
+                </Table.Cell>
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table.Root>
+      </Table.ScrollArea>
       <Flex justifyContent="flex-end" mt={4}>
         <PaginationRoot
           count={count}
@@ -116,14 +122,29 @@ function UsersTable() {
 }
 
 function Admin() {
+  const { user } = useAuth()
   return (
-    <Container maxW="full">
-      <Heading size="lg" pt={12}>
-        Users Management
-      </Heading>
-
-      <AddUser />
-      <UsersTable />
-    </Container>
+    <div className="pm">
+      <MiningHeader />
+      <main className="pm-page pm-account-page">
+        <h1>Админка</h1>
+        {user?.is_superuser ? (
+          <section className="pm-card pm-account-card">
+            <h2>Управление пользователями</h2>
+            <AddUser />
+            <UsersTable />
+          </section>
+        ) : user ? (
+          <section className="pm-card pm-account-card">
+            <p>Панель доступна администраторам.</p>
+            <Link className="pm-btn pm-soft" to="/logs">
+              К журналам
+            </Link>
+          </section>
+        ) : (
+          <output>Проверяем доступ…</output>
+        )}
+      </main>
+    </div>
   )
 }

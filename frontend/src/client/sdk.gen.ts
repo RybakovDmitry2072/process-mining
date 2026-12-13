@@ -3,9 +3,31 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
+import type { ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
 
 export class ImportsService {
+    /**
+     * Get Import Job
+     * @param data The data for the request.
+     * @param data.jobId
+     * @returns ImportJobResponse Successful Response
+     * @throws ApiError
+     */
+    public static getImportJob(data: ImportsGetImportJobData): CancelablePromise<ImportsGetImportJobResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/import-jobs/{job_id}',
+            path: {
+                job_id: data.jobId
+            },
+            errors: {
+                404: 'Not Found',
+                422: 'Validation Error',
+                503: 'Service Unavailable'
+            }
+        });
+    }
+
     /**
      * Preview Import
      * @param data The data for the request.
@@ -26,18 +48,20 @@ export class ImportsService {
             errors: {
                 404: 'Not Found',
                 409: 'Conflict',
-                422: 'Unprocessable Entity'
+                422: 'Unprocessable Content'
             }
         });
     }
-    
+
     /**
      * Commit Import
      * @param data The data for the request.
      * @param data.importId
      * @param data.requestBody
+     * @param data.background
      * @returns ImportCommitResponse OK
      * @returns ImportCommitResponse Successful Response
+     * @returns ImportJobReceipt Accepted
      * @throws ApiError
      */
     public static commitImport(data: ImportsCommitImportData): CancelablePromise<ImportsCommitImportResponse> {
@@ -47,16 +71,20 @@ export class ImportsService {
             path: {
                 import_id: data.importId
             },
+            query: {
+                background: data.background
+            },
             body: data.requestBody,
             mediaType: 'application/json',
             errors: {
                 404: 'Not Found',
                 409: 'Conflict',
-                422: 'Unprocessable Entity'
+                422: 'Unprocessable Content',
+                503: 'Service Unavailable'
             }
         });
     }
-    
+
     /**
      * Upload Import
      * @param data The data for the request.
@@ -71,9 +99,9 @@ export class ImportsService {
             formData: data.formData,
             mediaType: 'multipart/form-data',
             errors: {
-                413: 'Request Entity Too Large',
+                413: 'Content Too Large',
                 415: 'Unsupported Media Type',
-                422: 'Unprocessable Entity'
+                422: 'Unprocessable Content'
             }
         });
     }
@@ -99,7 +127,7 @@ export class LoginService {
             }
         });
     }
-    
+
     /**
      * Test Token
      * Test access token
@@ -112,7 +140,7 @@ export class LoginService {
             url: '/api/v1/login/test-token'
         });
     }
-    
+
     /**
      * Recover Password
      * Password Recovery
@@ -133,7 +161,7 @@ export class LoginService {
             }
         });
     }
-    
+
     /**
      * Reset Password
      * Reset password
@@ -153,7 +181,7 @@ export class LoginService {
             }
         });
     }
-    
+
     /**
      * Recover Password Html Content
      * HTML Content for Password Recovery
@@ -338,7 +366,7 @@ export class UsersService {
             }
         });
     }
-    
+
     /**
      * Create User
      * Create new user.
@@ -358,7 +386,7 @@ export class UsersService {
             }
         });
     }
-    
+
     /**
      * Read User Me
      * Get current user.
@@ -371,7 +399,7 @@ export class UsersService {
             url: '/api/v1/users/me'
         });
     }
-    
+
     /**
      * Delete User Me
      * Delete own user.
@@ -384,7 +412,7 @@ export class UsersService {
             url: '/api/v1/users/me'
         });
     }
-    
+
     /**
      * Update User Me
      * Update own user.
@@ -404,7 +432,7 @@ export class UsersService {
             }
         });
     }
-    
+
     /**
      * Update Password Me
      * Update own password.
@@ -424,7 +452,7 @@ export class UsersService {
             }
         });
     }
-    
+
     /**
      * Register User
      * Create new user without the need to be logged in.
@@ -444,7 +472,7 @@ export class UsersService {
             }
         });
     }
-    
+
     /**
      * Read User By Id
      * Get a specific user by id.
@@ -465,7 +493,7 @@ export class UsersService {
             }
         });
     }
-    
+
     /**
      * Update User
      * Update a user.
@@ -489,7 +517,7 @@ export class UsersService {
             }
         });
     }
-    
+
     /**
      * Delete User
      * Delete a user.
@@ -533,7 +561,7 @@ export class UtilsService {
             }
         });
     }
-    
+
     /**
      * Health Check
      * @returns boolean Successful Response

@@ -1,0 +1,512 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { FiArrowLeft, FiChevronDown } from "react-icons/fi"
+import {
+  type AnalysisFilters,
+  LogsService,
+  type TransitionFilter,
+  type VariantFilters,
+  type VariantItem,
+} from "@/client"
+import UserMenu from "@/components/Common/UserMenu"
+import { Cases, Timeline } from "./Cases"
+import { GeneralFilters } from "./GeneralFilters"
+import { graphLayoutOptions } from "./graphLayout"
+import {
+  type Analysis,
+  duration,
+  edgeId,
+  findLog,
+  type GraphEdge,
+  number,
+  percent,
+} from "./model"
+import { type AppliedVariant, ProcessMap } from "./ProcessMap"
+import { DetailDrawer, Problem } from "./Shared"
+import { VariantPanel } from "./VariantPanel"
+
+const VARIANT_PAGE_SIZE = 10
+
+export function AnalysisScreen({ logId }: { logId: string }) {
+  const labelId = useId()
+  const queryClient = useQueryClient()
+  const [view, setView] = useState<"map" | "cases">("map")
+  const [mode, setMode] = useState<"frequency" | "time">("frequency")
+  const [filters, setFilters] = useState<AnalysisFilters>({})
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [filterVersion, setFilterVersion] = useState(0)
+  const filterButton = useRef<HTMLButtonElement>(null)
+  const [panelOpen, setPanelOpen] = useState(true)
+  const [variantFilters, setVariantFilters] = useState<VariantFilters>({})
+  const [variantPage, setVariantPage] = useState(1)
+  const [selected, setSelected] = useState<string[]>([])
+  const [applied, setApplied] = useState<string[]>([])
+  const [numbering, setNumbering] = useState<Record<string, number>>({})
+  const [variantDetail, setVariantDetail] = useState<VariantItem>()
+  const [activeEdge, setActiveEdge] = useState<string>()
+  const [pulse, setPulse] = useState(0)
+  const [showUpdating, setShowUpdating] = useState(false)
+  const [transition, setTransition] = useState<TransitionFilter>()
+  const [transitionFilters, setTransitionFilters] = useState<AnalysisFilters>()
+  const [casePage, setCasePage] = useState(1)
+  const [caseId, setCaseId] = useState<string>()
+
+  const log = useQuery({
+    queryKey: ["log", logId],
+    queryFn: ({ signal }) => findLog(logId, signal),
+    staleTime: Infinity,
+  })
+  const mapFilters = useMemo(
+    () => ({ ...filters, ...(applied.length > 0 && { variant_ids: applied }) }),
+    [filters, applied],
+  )
+  const analysis = useQuery({
+    queryKey: ["log-analysis", logId, mapFilters],
+    queryFn: async ({ signal }) => {
+      const request = LogsService.analyzeLog({
+        logId,
+        requestBody: { filters: mapFilters, include_variants: true },
+      })
+      const cancel = () => request.cancel()
+      signal.addEventListener("abort", cancel, { once: true })
+      try {
+        const data = (await request) as Analysis
+        signal.throwIfAborted()
+        const layout = await queryClient.fetchQuery(graphLayoutOptions(data))
+        signal.throwIfAborted()
+        return {
+          graph: data.graph,
+          summary: data.summary,
+          layout,
+          filters: mapFilters,
+          applied,
+        }
+      } finally {
+        signal.removeEventListener("abort", cancel)
+      }
+    },
+    staleTime: Infinity,
+  })
+  const variants = useQuery({
+    queryKey: ["log-variants", logId, filters, variantFilters, variantPage],
+    queryFn: () =>
+      LogsService.searchVariants({
+        logId,
+        requestBody: {
+          filters,
+          variant_filters: variantFilters,
+          sort_by: "case_count",
+          sort_order: "desc",
+          page: variantPage,
+          page_size: VARIANT_PAGE_SIZE,
+        },
+      }),
+    staleTime: Infinity,
+  })
+
+  useEffect(() => {
+    if (!variants.data?.items.length) return
+    const items = variants.data.items
+    setNumbering((previous) => {
+      const fresh = items.filter(
+        ({ variant_id }) => previous[variant_id] === undefined,
+      )
+      if (!fresh.length) return previous
+      const offset = Object.keys(previous).length + 1
+      return {
+        ...previous,
+        ...Object.fromEntries(
+          fresh.map(({ variant_id }, i) => [variant_id, offset + i]),
+        ),
+      }
+    })
+  }, [variants.data])
+
+  const [lastFrame, setLastFrame] = useState<typeof analysis.data>()
+  useEffect(() => {
+    if (analysis.data) setLastFrame(analysis.data)
+  }, [analysis.data])
+
+  const frame = analysis.data ?? lastFrame
+  const updating = analysis.isFetching && !!frame
+  useEffect(() => {
+    if (!updating) {
+      setShowUpdating(false)
+      return
+    }
+    const timer = window.setTimeout(() => setShowUpdating(true), 200)
+    return () => window.clearTimeout(timer)
+  }, [updating])
+
+  const visibleApplied = frame?.applied
+  const comparison = useMemo<AppliedVariant[]>(
+    () =>
+      visibleApplied?.map((id, index) => ({
+        id,
+        number: numbering[id] ?? index + 1,
+      })) ?? [],
+    [visibleApplied, numbering],
+  )
+  const graph = frame?.graph
+  const edge = graph?.edges.find(
+    (candidate) => edgeId(candidate) === activeEdge,
+  )
+  const missingEdge = !!activeEdge && !!analysis.data && !edge
+  const showingDetail = !!edge || missingEdge
+  const source = graph?.nodes.find(({ id }) => id === edge?.source)?.label
+  const target = graph?.nodes.find(({ id }) => id === edge?.target)?.label
+  const summary = frame?.summary
+
+  const showEdge = useCallback((item: GraphEdge) => {
+    setActiveEdge(edgeId(item))
+    setPulse((previous) => previous + 1)
+    setPanelOpen(true)
+  }, [])
+
+  function closeFilters() {
+    setFiltersOpen(false)
+    filterButton.current?.focus()
+  }
+
+  function applyFilters(next: AnalysisFilters) {
+    setFilters(next)
+    closeFilters()
+    setVariantPage(1)
+    setCasePage(1)
+    if (view === "cases") setTransitionFilters(undefined)
+  }
+
+  function updateVariantFilters(next: VariantFilters) {
+    setVariantFilters(next)
+    setVariantPage(1)
+  }
+
+  function applySelected() {
+    setApplied(selected)
+    setTransition(undefined)
+    setCasePage(1)
+  }
+
+  function openCases(next?: TransitionFilter) {
+    setTransition(next)
+    setTransitionFilters(next ? frame?.filters : undefined)
+    setCasePage(1)
+    setView("cases")
+  }
+
+  return (
+    <div
+      className={`pm pm-analysis ${view === "cases" ? "pm-analysis-cases" : ""}`}
+    >
+      <header className="pm-header pm-analysis-header">
+        <Link to="/logs" className="pm-back">
+          <FiArrowLeft /> Журналы
+        </Link>
+        <strong className="pm-log-name" title={log.data?.file_name}>
+          {log.data?.file_name ?? "Анализ журнала"}
+        </strong>
+        <fieldset className="pm-view-tabs" aria-label="Режим анализа">
+          <button
+            type="button"
+            className="pm-btn"
+            aria-pressed={view === "map"}
+            onClick={() => setView("map")}
+          >
+            Карта
+          </button>
+          <button
+            type="button"
+            className="pm-btn"
+            aria-pressed={view === "cases"}
+            onClick={() => openCases()}
+          >
+            Экземпляры
+          </button>
+        </fieldset>
+        <div className="pm-spacer" />
+        <div className="pm-filter-anchor">
+          <button
+            type="button"
+            className="pm-btn"
+            ref={filterButton}
+            aria-expanded={filtersOpen}
+            onKeyDown={(event) => {
+              if (filtersOpen && event.key === "Escape") closeFilters()
+            }}
+            onClick={() => {
+              if (filtersOpen) closeFilters()
+              else {
+                setFilterVersion((version) => version + 1)
+                setFiltersOpen(true)
+              }
+            }}
+          >
+            Фильтры
+            {Object.keys(filters).length > 0 &&
+              ` · ${Object.keys(filters).length}`}{" "}
+            <FiChevronDown />
+          </button>
+          {filtersOpen && (
+            <button
+              type="button"
+              className="pm-filter-dismiss"
+              tabIndex={-1}
+              aria-label="Закрыть общие фильтры"
+              onClick={closeFilters}
+            />
+          )}
+          <div
+            className="pm-filter-content"
+            data-open={filtersOpen}
+            inert={!filtersOpen}
+          >
+            <GeneralFilters
+              key={filterVersion}
+              close={closeFilters}
+              filters={filters}
+              activities={graph?.nodes.map(({ label }) => label) ?? []}
+              apply={applyFilters}
+            />
+          </div>
+          {updating && showUpdating && view === "map" && (
+            <output className="pm-map-updating">Обновляем карту…</output>
+          )}
+        </div>
+        {view === "map" && (
+          <button
+            type="button"
+            className="pm-btn"
+            aria-expanded={panelOpen}
+            onClick={() => setPanelOpen(!panelOpen)}
+          >
+            {panelOpen
+              ? showingDetail
+                ? "Свернуть панель"
+                : "Свернуть сценарии"
+              : showingDetail
+                ? "Показать панель"
+                : "Показать сценарии"}
+          </button>
+        )}
+        <UserMenu />
+      </header>
+      <div className="pm-analysis-body" hidden={view !== "map"}>
+        <main className="pm-map" aria-label="Карта процесса">
+          <div className="pm-map-top">
+            <span className="pm-map-caption">
+              На стрелках{" "}
+              <strong>
+                {mode === "frequency" ? "число переходов" : "медиана интервала"}
+              </strong>
+            </span>
+            <div className="pm-map-tabs">
+              <button
+                type="button"
+                className="pm-btn pm-ghost"
+                aria-pressed={mode === "frequency"}
+                onClick={() => setMode("frequency")}
+              >
+                Частота
+              </button>
+              <button
+                type="button"
+                className="pm-btn pm-ghost"
+                aria-pressed={mode === "time"}
+                onClick={() => setMode("time")}
+              >
+                Время между событиями
+              </button>
+            </div>
+          </div>
+          {analysis.isError && (
+            <div className={frame ? "pm-map-update-error" : "pm-map-message"}>
+              <Problem
+                error={analysis.error}
+                fallback="Не удалось построить карту."
+                retry={() => analysis.refetch()}
+              />
+            </div>
+          )}
+          {analysis.isPending && !frame && (
+            <output className="pm-map-message">Строим карту…</output>
+          )}
+          {frame && (
+            <>
+              <ProcessMap
+                graph={frame.graph}
+                layout={frame.layout}
+                comparison={comparison}
+                mode={mode}
+                activeEdge={activeEdge}
+                pulse={pulse}
+                showEdge={showEdge}
+              />
+              {!frame.graph.nodes.length && (
+                <p className="pm-map-message">В этом срезе нет событий.</p>
+              )}
+            </>
+          )}
+          {summary && (
+            <div className="pm-map-stats">
+              <span>
+                События <strong>{number(summary.event_count)}</strong>
+              </span>
+              <span>
+                Экземпляры <strong>{number(summary.case_count)}</strong>
+              </span>
+              <span>
+                Сценарии <strong>{number(summary.variant_count)}</strong>
+              </span>
+            </div>
+          )}
+        </main>
+        <aside className="pm-analysis-side" hidden={!panelOpen}>
+          <div className="pm-variant-pane" hidden={showingDetail}>
+            <VariantPanel
+              data={variants.data}
+              error={variants.error}
+              pending={variants.isPending}
+              retry={() => variants.refetch()}
+              page={variantPage}
+              setPage={setVariantPage}
+              onFilter={updateVariantFilters}
+              selected={selected}
+              applied={applied}
+              toggle={(id) =>
+                setSelected((previous) =>
+                  previous.includes(id)
+                    ? previous.filter((item) => item !== id)
+                    : [...previous, id],
+                )
+              }
+              apply={applySelected}
+              open={setVariantDetail}
+              numbering={numbering}
+            />
+          </div>
+          {edge && source !== undefined && target !== undefined && (
+            <section
+              className="pm-side-content pm-edge-detail"
+              aria-labelledby={labelId}
+            >
+              <div className="pm-section-heading">
+                <h2 id={labelId}>Выбранный переход</h2>
+                <button
+                  type="button"
+                  className="pm-btn pm-ghost"
+                  onClick={() => setActiveEdge(undefined)}
+                >
+                  Закрыть
+                </button>
+              </div>
+              <h3>
+                {source} → {target}
+              </h3>
+              <dl className="pm-detail-enter" key={edgeId(edge)}>
+                <div>
+                  <dt>Вхождения перехода</dt>
+                  <dd>{number(edge.occurrence_count)}</dd>
+                </div>
+                <div>
+                  <dt>Экземпляры</dt>
+                  <dd>{number(edge.case_count)}</dd>
+                </div>
+                <div>
+                  <dt>Медиана интервала</dt>
+                  <dd>{duration(edge.median_interval_seconds)}</dd>
+                </div>
+              </dl>
+              {!!edge.variant_ids?.length && (
+                <p className="pm-hint">
+                  Сценарии{" "}
+                  {comparison
+                    .filter(({ id }) => edge.variant_ids?.includes(id))
+                    .map(({ number }) => `№${number}`)
+                    .join(", ")}
+                </p>
+              )}
+              <button
+                type="button"
+                className="pm-btn pm-primary"
+                onClick={() =>
+                  openCases({ from_activity: source, to_activity: target })
+                }
+              >
+                Показать экземпляры
+              </button>
+            </section>
+          )}
+          {missingEdge && (
+            <section className="pm-side-content pm-edge-detail">
+              <div className="pm-section-heading">
+                <h2>Выбранный переход</h2>
+                <button
+                  type="button"
+                  className="pm-btn pm-ghost"
+                  onClick={() => setActiveEdge(undefined)}
+                >
+                  Закрыть
+                </button>
+              </div>
+              <output>Переход отсутствует в текущем срезе.</output>
+            </section>
+          )}
+        </aside>
+      </div>
+      {view === "cases" && (
+        <Cases
+          logId={logId}
+          page={casePage}
+          setPage={setCasePage}
+          filters={transitionFilters ?? mapFilters}
+          timezone={log.data?.timezone ?? "UTC"}
+          transition={transition}
+          clearTransition={() => {
+            setTransition(undefined)
+            setTransitionFilters(undefined)
+            setCasePage(1)
+          }}
+          openCase={setCaseId}
+        />
+      )}
+      {variantDetail && (
+        <DetailDrawer
+          title={`Сценарий №${numbering[variantDetail.variant_id] ?? "…"}`}
+          onClose={() => setVariantDetail(undefined)}
+        >
+          <div className="pm-inline pm-case-badges">
+            <span className="pm-badge pm-soft">
+              Шагов {number(variantDetail.activities.length)}
+            </span>
+            <span className="pm-badge pm-soft">
+              {number(variantDetail.case_count)} экз. ·{" "}
+              {percent(variantDetail.case_share)}
+            </span>
+            <span className="pm-badge pm-soft">
+              {duration(variantDetail.median_observed_duration_seconds)}
+            </span>
+          </div>
+          <h2>Последовательность действий</h2>
+          <ol className="pm-chain">
+            {variantDetail.activities.map((activity, index) => (
+              <li key={index}>
+                <span>{index + 1}</span>
+                {activity}
+              </li>
+            ))}
+          </ol>
+        </DetailDrawer>
+      )}
+      {caseId && (
+        <Timeline
+          logId={logId}
+          caseId={caseId}
+          timezone={log.data?.timezone ?? "UTC"}
+          transition={transition}
+          close={() => setCaseId(undefined)}
+        />
+      )}
+    </div>
+  )
+}
