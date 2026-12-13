@@ -1,5 +1,4 @@
 import {
-  Background,
   type Node,
   type NodeProps,
   NodeResizer,
@@ -13,6 +12,7 @@ import { FiList, FiSettings } from "react-icons/fi"
 import type { Layout } from "@/client"
 import { useColorMode } from "@/components/ui/color-mode"
 import { CanvasControls } from "../CanvasControls"
+import { CanvasGrid } from "../CanvasGrid"
 import { widgetSubtitle, widgetTitle } from "./catalog"
 import { StatisticsChart } from "./StatisticsChart"
 import type { Widget, WidgetResult } from "./state"
@@ -166,7 +166,7 @@ export function StatisticsCanvas({
         preventScrolling={false}
         zoomOnDoubleClick={false}
       >
-        <Background color="var(--pm-grid)" gap={22} size={1} />
+        <CanvasGrid />
         <CanvasControls
           canFit={widgets.length > 0 && !options.disabled}
           onCommitViewport={updateViewport}

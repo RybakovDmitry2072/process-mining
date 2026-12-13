@@ -1,5 +1,4 @@
 import {
-  Background,
   BaseEdge,
   type Edge,
   type EdgeProps,
@@ -18,6 +17,7 @@ import { type CSSProperties, useMemo, useState } from "react"
 import type { TransitionSlaResult } from "@/client"
 import { useColorMode } from "@/components/ui/color-mode"
 import { CanvasControls } from "./CanvasControls"
+import { CanvasGrid } from "./CanvasGrid"
 import { type LayoutDirection, nodeHeight, nodeWidth } from "./graphLayout"
 import { MapDetailSlider } from "./MapDetailSlider"
 import {
@@ -606,7 +606,7 @@ export function ProcessMap({
           if (edge.data) showEdge(edge.data.item)
         }}
       >
-        <Background color="var(--pm-grid)" gap={22} size={1} />
+        <CanvasGrid />
         {(nodes.length > 14 || edges.length > 24) && (
           <MiniMap
             className="pm-map-minimap"

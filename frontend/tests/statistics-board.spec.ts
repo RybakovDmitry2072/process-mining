@@ -230,6 +230,17 @@ test("saves chart positions and recalculates only changed data", async ({
     page.getByRole("heading", { name: "Холст пока пуст" }),
   ).toBeVisible()
 
+  const mapGrid = page.locator(".pm-map").getByTestId("rf__background")
+  const statisticsGrid = page
+    .locator(".pm-stat-view")
+    .getByTestId("rf__background")
+  await expect(mapGrid.locator("pattern path")).toHaveCount(1)
+  await expect(statisticsGrid).toBeVisible()
+  await expect(statisticsGrid.locator("pattern path")).toHaveCount(1)
+  expect(await statisticsGrid.locator("pattern").getAttribute("id")).not.toBe(
+    await mapGrid.locator("pattern").getAttribute("id"),
+  )
+
   await addCard(page, "Динамика запусков")
   await expect(
     page.getByRole("img", { name: /Столбчатая диаграмма/ }),
