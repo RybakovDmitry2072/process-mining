@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import subprocess
@@ -11,6 +12,7 @@ from threading import Barrier
 from threading import Event as ThreadEvent
 from uuid import UUID, uuid4
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
@@ -22,7 +24,7 @@ from app.core.config import settings
 from app.core.db import create_database_engine
 from app.main import app
 from app.models import Case, Event, EventLog, ImportDraft
-from app.services import event_logs, import_commit
+from app.services import event_logs, import_commit, import_jobs
 from app.tests.conftest import isolated_database_url
 
 API = settings.API_V1_STR
@@ -1300,3 +1302,184 @@ def test_list_logs_responds_while_heavy_work_is_running(
         finally:
             release.set()
         assert heavy.result(timeout=5).status_code == expected_status
+
+
+class ImportJobRedis:
+    def __init__(self):
+        self.snapshots = []
+        self.values = {}
+        self.messages = []
+        self.acknowledged = None
+
+    async def xgroup_create(self, *_args, **_kwargs):
+        pass
+
+    async def xautoclaim(self, *_args, **_kwargs):
+        return "0-0", [], []
+
+    async def xreadgroup(self, *_args, **_kwargs):
+        if not self.messages:
+            await anyio.sleep_forever()
+        stream, payload = self.messages.pop(0)
+        return [(stream, [("1-0", payload)])]
+
+    async def set(self, key, value, **_):
+        self.values[key] = value
+        self.snapshots.append(json.loads(value))
+
+    async def get(self, key):
+        return self.values.get(key)
+
+    def pipeline(self):
+        redis = self
+
+        class Pipeline:
+            initial_state = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            def set(self, key, value):
+                self.initial_state = (key, value)
+
+            def xadd(self, stream, payload):
+                self.entry = (stream, payload)
+
+            def xack(self, *_):
+                pass
+
+            def xdel(self, *_):
+                pass
+
+            async def execute(self):
+                if self.initial_state is not None:
+                    await redis.set(*self.initial_state)
+                    redis.messages.append(self.entry)
+                else:
+                    redis.acknowledged.set()
+
+        return Pipeline()
+
+
+@pytest.mark.parametrize("outcome", ["csv", "xlsx", "validation_error", "write_error"])
+def test_import_job_progress_and_atomic_result(api, auth, monkeypatch, outcome):
+    client, engine = api
+    headers, _ = auth
+    redis = ImportJobRedis()
+    monkeypatch.setattr(app.state, "import_redis", redis)
+
+    request = BASIC_REQUEST
+    if outcome == "xlsx":
+        content = workbook_bytes(
+            {
+                "Events": [
+                    ["Case", "Activity", "Date"],
+                    ["1", "Created", "2026-12-11T10:00:00Z"],
+                ]
+            }
+        )
+        upload = client.post(
+            f"{API}/imports", headers=headers, files={"file": ("sample.xlsx", content)}
+        )
+        assert upload.status_code == 201
+        path = f"{API}/imports/{upload.json()['import_id']}"
+        request = {**request, "source": {"sheet_name": "Events"}}
+    else:
+        content = (
+            CSV + b"002,Checked,invalid\n" if outcome == "validation_error" else CSV
+        )
+        path = upload_csv(client, headers, content)
+
+    receipt = client.post(
+        f"{path}/commit?background=true", headers=headers, json=request
+    )
+    assert receipt.status_code == 202, receipt.text
+    job_id = UUID(receipt.json()["job_id"])
+    status_path = f"{API}/import-jobs/{job_id}"
+    assert client.get(status_path, headers=headers).json()["status"] == "queued"
+    assert redis.messages == [(import_jobs.STREAM, {"job_id": str(job_id)})]
+    with Session(engine) as session:
+        assert session.exec(select(EventLog)).first() is None
+
+    if outcome == "write_error":
+        write = import_jobs.write_import_batches
+
+        async def fail_after_first_batch(*args):
+            async for count in write(*args):
+                yield count
+                raise RuntimeError("Simulated failure after the first insert")
+
+        monkeypatch.setattr(import_jobs, "write_import_batches", fail_after_first_batch)
+
+    original_run_job = import_jobs.run_import_job
+
+    async def run_from_queue():
+        async_engine = create_database_engine(
+            engine.url.render_as_string(hide_password=False)
+        )
+        redis.acknowledged = anyio.Event()
+
+        async def run_with_test_database(redis, job):
+            await original_run_job(
+                redis, job, lambda: AsyncSession(async_engine, expire_on_commit=False)
+            )
+
+        monkeypatch.setattr(import_jobs, "run_import_job", run_with_test_database)
+        try:
+            with anyio.fail_after(10):
+                async with anyio.create_task_group() as tasks:
+                    tasks.start_soon(import_jobs.import_worker, redis)
+                    await redis.acknowledged.wait()
+                    tasks.cancel_scope.cancel()
+        finally:
+            await async_engine.dispose()
+
+    client.portal.call(run_from_queue)
+    response = client.get(status_path, headers=headers)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert {"owner_id", "import_id", "request"}.isdisjoint(body)
+
+    if outcome in {"csv", "xlsx"}:
+        assert body["status"] == "completed"
+        assert body["progress"] == {
+            "reading": {"done": 1, "total": 1},
+            "validating": {"done": 2, "total": 2},
+            "saving": {"done": 3, "total": 3},
+        }
+        assert any(
+            stage["status"] == "running"
+            and stage["progress"]["saving"] == {"done": 1, "total": 3}
+            for stage in redis.snapshots
+        )
+        with Session(engine) as session:
+            assert session.get(EventLog, UUID(body["result"]["log_id"])) is not None
+    else:
+        assert body["status"] == "failed"
+        assert body["stage"] == (
+            "validating" if outcome == "validation_error" else "saving"
+        )
+        if outcome == "validation_error":
+            assert body["error"]["errors"][0]["row"] == 3
+        with Session(engine) as session:
+            for model in (EventLog, Case, Event):
+                assert session.exec(select(model)).first() is None
+
+    credentials = {"email": "other-job-owner@example.com", "password": PASSWORD}
+    assert client.post(f"{API}/users/signup", json=credentials).status_code == 200
+    login = client.post(
+        f"{API}/login/access-token",
+        data={"username": credentials["email"], "password": PASSWORD},
+    )
+    other_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.get(status_path, headers=other_headers).status_code == 404
+    assert (
+        client.post(
+            f"{path}/commit?background=true", headers=other_headers, json=request
+        ).status_code
+        == 404
+    )

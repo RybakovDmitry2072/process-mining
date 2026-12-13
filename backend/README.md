@@ -172,3 +172,15 @@ The email templates are in `./backend/app/email-templates/`. Here, there are two
 Before continuing, ensure you have the [MJML extension](https://marketplace.visualstudio.com/items?itemName=attilabuti.vscode-mjml) installed in your VS Code.
 
 Once you have the MJML extension installed, you can create a new email template in the `src` directory. After creating the new email template and with the `.mjml` file open in your editor, open the command palette with `Ctrl+Shift+P` and search for `MJML: Export to HTML`. This will convert the `.mjml` file to a `.html` file and now you can save it in the build directory.
+
+## Прогресс импорта
+
+Docker Compose запускает Redis вместе с API. При локальном запуске API использует
+`REDIS_URL` (по умолчанию `redis://127.0.0.1:6379/0`). Запустите локальный Redis
+командой `redis-server` или укажите адрес доступного экземпляра в `backend/.env`.
+
+`POST /api/v1/imports/{import_id}/commit?background=true` ставит импорт в очередь
+и возвращает `202 Accepted` с `job_id`. Без параметра `background` запрос ждёт
+сохранения и возвращает `log_id`. `GET /api/v1/import-jobs/{job_id}` возвращает три
+счётчика владельцу черновика. Завершённые задачи доступны один час. Исходный
+журнал и события сохраняются в основной БД.

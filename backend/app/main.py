@@ -1,14 +1,17 @@
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import sentry_sdk
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from redis.asyncio import Redis
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
 from app.core.db import engine
+from app.services.import_jobs import import_worker
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:
@@ -20,11 +23,26 @@ if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    redis = Redis.from_url(
+        settings.REDIS_URL,
+        decode_responses=True,
+        protocol=2,
+        socket_connect_timeout=1,
+        socket_timeout=3,
+    )
+    app.state.import_redis = redis
+    worker = asyncio.create_task(import_worker(redis))
     try:
         yield
     finally:
-        await engine.dispose()
+        worker.cancel()
+        try:
+            with suppress(asyncio.CancelledError):
+                await worker
+        finally:
+            await redis.aclose()
+            await engine.dispose()
 
 
 app = FastAPI(

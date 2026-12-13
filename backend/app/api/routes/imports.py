@@ -1,14 +1,18 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Response, UploadFile
+from fastapi import APIRouter, File, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
+from sqlmodel import select
 
 from app.api.deps import CurrentUser, SessionDep
 from app.api.route_support import ImportRoute, not_found
 from app.api.schemas.imports_drafts import (
     ImportCommitRequest,
     ImportCommitResponse,
+    ImportJobReceipt,
+    ImportJobResponse,
     ImportPreviewRequest,
     ImportPreviewResponse,
     ImportUploadError,
@@ -16,6 +20,7 @@ from app.api.schemas.imports_drafts import (
     InvalidEventRowsResponse,
 )
 from app.core.config import settings
+from app.models import ImportDraft
 from app.services.import_commit import (
     ImportAlreadyCommitted,
     InvalidEventRows,
@@ -28,13 +33,42 @@ from app.services.import_drafts import (
     get_owned_draft,
     preview_import_draft,
 )
+from app.services.import_jobs import enqueue_import, load_import_job
 from app.services.import_preview import InvalidPreview
 
-router = APIRouter(prefix="/imports", tags=["imports"], route_class=ImportRoute)
+router = APIRouter(tags=["imports"], route_class=ImportRoute)
+
+
+def redis_unavailable() -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "code": "import_unavailable",
+            "message": "Сервис импорта временно недоступен.",
+        },
+    )
+
+
+@router.get(
+    "/import-jobs/{job_id}",
+    response_model=ImportJobResponse,
+    responses={404: {"model": ImportUploadError}, 503: {"model": ImportUploadError}},
+)
+async def get_import_job(
+    job_id: UUID, current_user: CurrentUser, request: Request, response: Response
+) -> ImportJobResponse | JSONResponse:
+    try:
+        job = await load_import_job(request.app.state.import_redis, job_id)
+    except RedisError:
+        return redis_unavailable()
+    if job is None or job.owner_id != current_user.id:
+        return not_found("Задача импорта не найдена.")
+    response.headers["Cache-Control"] = "no-store"
+    return job
 
 
 @router.post(
-    "/{import_id}/preview",
+    "/imports/{import_id}/preview",
     response_model=ImportPreviewResponse,
     response_model_exclude_unset=True,
     responses={
@@ -63,14 +97,16 @@ async def preview_import(
 
 
 @router.post(
-    "/{import_id}/commit",
+    "/imports/{import_id}/commit",
     status_code=201,
     response_model=ImportCommitResponse,
     responses={
         200: {"model": ImportCommitResponse},
+        202: {"model": ImportJobReceipt},
         404: {"model": ImportUploadError},
         409: {"model": ImportUploadError},
         422: {"model": InvalidEventRowsResponse | ImportUploadError},
+        503: {"model": ImportUploadError},
     },
 )
 async def commit_import(
@@ -78,8 +114,34 @@ async def commit_import(
     body: ImportCommitRequest,
     session: SessionDep,
     current_user: CurrentUser,
+    request: Request,
     response: Response,
+    background: bool = False,
 ) -> ImportCommitResponse | JSONResponse:
+    if background:
+        draft_id = (
+            await session.exec(
+                select(ImportDraft.id).where(
+                    ImportDraft.id == import_id, ImportDraft.owner_id == current_user.id
+                )
+            )
+        ).first()
+        if draft_id is None:
+            return not_found("Черновик импорта не найден.")
+        owner_id = current_user.id
+        await session.rollback()
+
+        try:
+            job = await enqueue_import(
+                request.app.state.import_redis, draft_id, owner_id, body
+            )
+        except RedisError:
+            return redis_unavailable()
+        return JSONResponse(
+            status_code=202,
+            content=ImportJobReceipt(job_id=job.job_id).model_dump(mode="json"),
+        )
+
     draft = await get_owned_draft(session, import_id, current_user.id)
     if draft is None:
         return not_found("Черновик импорта не найден.")
@@ -112,7 +174,7 @@ async def commit_import(
 
 
 @router.post(
-    "",
+    "/imports",
     status_code=201,
     response_model=ImportUploadResponse,
     responses={

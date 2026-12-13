@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
     FRONTEND_HOST: str = "http://localhost:5173"
     MAX_FILE_SIZE: int = 10_000_000
+    REDIS_URL: str = "redis://127.0.0.1:6379/0"
 
     ENVIRONMENT: Literal["local", "staging", "production"] = "local"
 

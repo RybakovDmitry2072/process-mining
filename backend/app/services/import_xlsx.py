@@ -58,9 +58,10 @@ def nonempty_cells(values: tuple[object, ...]) -> list[object]:
     return cells
 
 
-def read_xlsx_rows(
+@contextmanager
+def open_xlsx_rows(
     content: bytes, sheet_name: str, limit: int
-) -> tuple[list[object], list[tuple[int, list[object]]]]:
+) -> Iterator[tuple[list[object], Iterator[tuple[int, list[object]]]]]:
     with open_xlsx(content) as workbook:
         sheet = next(
             (sheet for sheet in workbook.worksheets if sheet.title == sheet_name), None
@@ -77,4 +78,4 @@ def read_xlsx_rows(
             for number, values in enumerate(rows, 2)
             if any(value is not None and str(value).strip() for value in values)
         )
-        return headers, list(islice(nonempty_rows, limit))
+        yield headers, islice(nonempty_rows, limit)

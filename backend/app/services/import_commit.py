@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -12,7 +12,9 @@ from app.api.schemas.imports_drafts import (
     CellValue,
     ImportCommitRequest,
     ImportFormat,
+    ImportPreviewResponse,
     PreviewError,
+    PreviewRow,
 )
 from app.core.workers import run_heavy_work
 from app.models import Case, Event, EventLog, ImportDraft
@@ -71,6 +73,16 @@ def prepare_import(
     options: dict[str, Any],
 ) -> tuple[EventLog, list[Case], list[Event]]:
     parsed = parse_import(content, file_format, request, preview=False)
+    return prepare_records(import_id, parsed, request, options, parsed.rows)
+
+
+def prepare_records(
+    import_id: UUID,
+    parsed: ImportPreviewResponse,
+    request: ImportCommitRequest,
+    options: dict[str, Any],
+    rows_to_validate: Iterable[PreviewRow],
+) -> tuple[EventLog, list[Case], list[Event]]:
     attribute_indices = {
         parsed.columns[index].name: index for index in request.mapping.case_attributes
     }
@@ -79,7 +91,7 @@ def prepare_import(
     timestamps: set[tuple[str, datetime]] = set()
     cases_with_ties = set()
 
-    for row in parsed.rows:
+    for row in rows_to_validate:
         errors.extend(row.errors or [])
         if row.event is None:
             continue
@@ -166,12 +178,32 @@ async def commit_import_draft(
         partial(prepare_import, import_id, content, file_format, request, options)
     )
 
+    return await commit_prepared_import(
+        session, log, options, write_import_batches(session, log, cases, events)
+    )
+
+
+async def write_import_batches(
+    session: AsyncSession, log: EventLog, cases: list[Case], events: list[Event]
+) -> AsyncIterator[int]:
+    for records in ([log], cases, events):
+        for offset in range(0, len(records), 500):
+            batch = records[offset : offset + 500]
+            session.add_all(batch)
+            await session.flush()
+            yield len(batch)
+
+
+async def commit_prepared_import(
+    session: AsyncSession,
+    log: EventLog,
+    options: Mapping[str, Any],
+    batches: AsyncIterator[int],
+) -> tuple[EventLog, bool]:
+    import_id = log.import_id
     try:
-        session.add(log)
-        await session.flush()
-        session.add_all(cases)
-        await session.flush()
-        session.add_all(events)
+        async for _ in batches:
+            pass
         await session.commit()
     except IntegrityError:
         await session.rollback()

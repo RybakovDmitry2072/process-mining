@@ -132,3 +132,29 @@ class PreviewRow(BaseModel):
 class ImportPreviewResponse(BaseModel):
     columns: list[PreviewColumn]
     rows: list[PreviewRow]
+
+
+ImportStage = Literal["reading", "validating", "saving"]
+
+
+class ImportCounter(BaseModel):
+    done: int = 0
+    total: int | None = None
+
+
+class ImportProgress(BaseModel):
+    reading: ImportCounter = Field(default_factory=ImportCounter)
+    validating: ImportCounter = Field(default_factory=ImportCounter)
+    saving: ImportCounter = Field(default_factory=ImportCounter)
+
+
+class ImportJobReceipt(BaseModel):
+    job_id: UUID
+
+
+class ImportJobResponse(ImportJobReceipt):
+    status: Literal["queued", "running", "completed", "failed"] = "queued"
+    stage: ImportStage = "reading"
+    progress: ImportProgress = Field(default_factory=ImportProgress)
+    result: ImportCommitResponse | None = None
+    error: InvalidEventRowsResponse | ImportUploadError | None = None

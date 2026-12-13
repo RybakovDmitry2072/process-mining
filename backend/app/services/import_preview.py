@@ -1,7 +1,8 @@
 import csv
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
 from io import BytesIO, TextIOWrapper
 from itertools import islice
@@ -20,7 +21,7 @@ from app.api.schemas.imports_drafts import (
     PreviewRow,
     XlsxSource,
 )
-from app.services.import_xlsx import XlsxReadError, read_xlsx_rows
+from app.services.import_xlsx import XlsxReadError, open_xlsx_rows
 
 TIME_ROLES = ("occurred_at", "started_at", "ended_at")
 REQUIRED_ROLES = {"case_id", "activity"}
@@ -132,9 +133,10 @@ def column_names(headers: Sequence[object]) -> list[str]:
     return names
 
 
-def read_csv_rows(
+@contextmanager
+def open_csv_rows(
     content: bytes, source: CsvSource, limit: int
-) -> tuple[list[str], list[tuple[int, list[str]]]]:
+) -> Iterator[tuple[list[str], Iterator[tuple[int, list[str]]]]]:
     encoding = "utf-8-sig" if source.encoding == "utf-8" else "cp1251"
     try:
         with TextIOWrapper(BytesIO(content), encoding=encoding, newline="") as stream:
@@ -146,43 +148,59 @@ def read_csv_rows(
                 for number, cells in enumerate(reader, 2)
                 if any(cell.strip() for cell in cells)
             )
-            return names, list(islice(nonempty_rows, limit))
+            yield names, islice(nonempty_rows, limit)
     except (UnicodeError, csv.Error) as error:
         raise InvalidPreview("invalid_source", "Не удалось прочитать CSV.") from error
 
 
-def parse_import(
+@contextmanager
+def open_import_rows(
     content: bytes, file_format: str, request: ImportPreviewRequest, *, preview: bool
-) -> ImportPreviewResponse:
+) -> Iterator[tuple[list[str], Iterator[tuple[int, Sequence[object]]]]]:
     limit = PREVIEW_ROWS if preview else MAX_IMPORT_ROWS + 1
     source = request.source
-    records: Sequence[tuple[int, Sequence[object]]]
     if file_format == "csv" and isinstance(source, CsvSource):
-        names, records = read_csv_rows(content, source, limit)
+        with open_csv_rows(content, source, limit) as (names, records):
+            yield names, records
     elif file_format == "xlsx" and isinstance(source, XlsxSource):
         try:
-            headers, records = read_xlsx_rows(content, source.sheet_name, limit)
+            with open_xlsx_rows(content, source.sheet_name, limit) as (
+                headers,
+                records,
+            ):
+                yield column_names(headers), records
         except XlsxReadError as error:
             raise InvalidPreview("invalid_source", str(error)) from error
-        names = column_names(headers)
     else:
         raise InvalidPreview(
             "invalid_source", "Настройки чтения не подходят формату файла."
         )
 
-    return normalize_import(names, records, request, preview=preview)
+
+def parse_import(
+    content: bytes, file_format: str, request: ImportPreviewRequest, *, preview: bool
+) -> ImportPreviewResponse:
+    with open_import_rows(content, file_format, request, preview=preview) as (
+        names,
+        rows,
+    ):
+        records = list(rows)
+    return normalize_import(
+        names, records, request, row_count=len(records), preview=preview
+    )
 
 
 def normalize_import(
     names: list[str],
-    records: Sequence[tuple[int, Sequence[object]]],
+    records: Iterable[tuple[int, Sequence[object]]],
     request: ImportPreviewRequest,
     *,
+    row_count: int,
     preview: bool,
 ) -> ImportPreviewResponse:
-    if not preview and len(records) > MAX_IMPORT_ROWS:
+    if not preview and row_count > MAX_IMPORT_ROWS:
         raise InvalidPreview("row_limit_exceeded", "В журнале больше 20 000 записей.")
-    if not preview and not records:
+    if not preview and not row_count:
         raise InvalidPreview("empty_log", "В журнале нет событий.")
 
     assignments = request.mapping.column_roles() if request.mapping is not None else []
