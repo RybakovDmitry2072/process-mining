@@ -3,7 +3,7 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsEvaluateTransitionSlaData, LogsEvaluateTransitionSlaResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
+import type { ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsEvaluateTransitionSlaData, LogsEvaluateTransitionSlaResponse, LogsEvaluatePrecedenceData, LogsEvaluatePrecedenceResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
 
 export class ImportsService {
     /**
@@ -262,6 +262,29 @@ export class LogsService {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/api/v1/logs/{log_id}/transition-sla',
+            path: {
+                log_id: data.logId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+    
+    /**
+     * Evaluate Precedence
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.requestBody
+     * @returns PrecedenceResult Successful Response
+     * @throws ApiError
+     */
+    public static evaluatePrecedence(data: LogsEvaluatePrecedenceData): CancelablePromise<LogsEvaluatePrecedenceResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/logs/{log_id}/precedence',
             path: {
                 log_id: data.logId
             },

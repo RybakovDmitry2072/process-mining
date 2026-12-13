@@ -42,6 +42,7 @@ export type AnalysisFilters = {
     variant_id?: (string | null);
     variant_ids?: (Array<(string)> | null);
     transition?: (TransitionFilter | null);
+    precedence_violation?: (PrecedenceRule | null);
     case_attribute?: (CaseAttributeFilter | null);
     activity_repetition?: (ActivityRepetitionFilter | null);
     min_duration_seconds?: (number | null);
@@ -525,6 +526,21 @@ export type NewPassword = {
     new_password: string;
 };
 
+export type PrecedenceRequest = {
+    filters?: AnalysisFilters;
+    rule: PrecedenceRule;
+};
+
+export type PrecedenceResult = {
+    evaluated_case_count: number;
+    violated_case_count: number;
+};
+
+export type PrecedenceRule = {
+    required_activity: string;
+    dependent_activity: string;
+};
+
 export type PreviewColumn = {
     data_type: 'string' | 'integer' | 'number' | 'boolean' | 'datetime';
     datetime_format?: (string | null);
@@ -864,6 +880,13 @@ export type LogsEvaluateTransitionSlaData = {
 };
 
 export type LogsEvaluateTransitionSlaResponse = (Array<TransitionSlaResult>);
+
+export type LogsEvaluatePrecedenceData = {
+    logId: string;
+    requestBody: PrecedenceRequest;
+};
+
+export type LogsEvaluatePrecedenceResponse = (PrecedenceResult);
 
 export type LogsSearchVariantsData = {
     logId: string;

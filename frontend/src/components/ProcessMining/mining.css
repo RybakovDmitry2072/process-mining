@@ -1638,3 +1638,11 @@
   align-items: end;
   flex-wrap: wrap;
 }
+.pm-precedence {
+  min-height: 0;
+  overflow: auto;
+}
+.pm-precedence form {
+  display: grid;
+  gap: 8px;
+}

@@ -4,6 +4,7 @@ import { FiArrowRight, FiX } from "react-icons/fi"
 import {
   type AnalysisFilters,
   LogsService,
+  type PrecedenceRule,
   type TransitionFilter,
 } from "@/client"
 import { duration, formatDate, number } from "./model"
@@ -18,6 +19,7 @@ interface CasesProps {
   filters: AnalysisFilters
   timezone: string
   transition: TransitionFilter | undefined
+  precedence?: PrecedenceRule
   clearTransition: () => void
   openCase: (id: string) => void
 }
@@ -29,12 +31,13 @@ export function Cases({
   filters,
   timezone,
   transition,
+  precedence,
   clearTransition,
   openCase,
 }: CasesProps) {
   const labelId = useId()
   const request = {
-    filters: { ...filters, ...(transition && { transition }) },
+    filters: { ...filters, ...(transition && { transition }), ...(precedence && { precedence_violation: precedence }) },
     page,
     page_size: PAGE_SIZE,
   }
@@ -54,6 +57,11 @@ export function Cases({
           Переход {transition.from_activity} → {transition.to_activity}
           {transition.exceeds_seconds != null && ` · дольше ${duration(transition.exceeds_seconds)}`}{" "}
           <FiX aria-hidden />
+        </button>
+      )}
+      {precedence && (
+        <button type="button" className="pm-btn pm-soft pm-transition-chip" onClick={clearTransition}>
+          Нарушение · «{precedence.required_activity}» перед «{precedence.dependent_activity}» <FiX aria-hidden />
         </button>
       )}
       <section className="pm-card" aria-labelledby={labelId}>
@@ -128,12 +136,14 @@ export function Timeline({
   caseId,
   timezone,
   transition,
+  precedence,
   close,
 }: {
   logId: string
   caseId: string
   timezone: string
   transition: TransitionFilter | undefined
+  precedence?: PrecedenceRule
   close: () => void
 }) {
   const timeline = useQuery({
@@ -141,6 +151,9 @@ export function Timeline({
     queryFn: () => LogsService.getCaseTimeline({ logId, caseId }),
     staleTime: Infinity,
   })
+  const firstRequiredIndex = precedence
+    ? timeline.data?.events.findIndex(({ activity }) => activity === precedence.required_activity) ?? -1
+    : -1
   return (
     <DetailDrawer title={`Экземпляр ${caseId}`} onClose={close}>
       {timeline.isError && (
@@ -178,6 +191,10 @@ export function Timeline({
               >
                 <span>{formatDate(event.occurred_at, timezone, true)}</span>
                 <strong>{event.activity}</strong>
+                {precedence?.dependent_activity === event.activity &&
+                  (firstRequiredIndex === -1 || index < firstRequiredIndex) && (
+                    <span className="pm-inline-error">Нарушение · «{precedence.required_activity}» ранее отсутствует</span>
+                  )}
                 <span>Строка {event.source_row}</span>
                 {event.attributes &&
                   Object.keys(event.attributes).length > 0 && (

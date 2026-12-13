@@ -202,6 +202,16 @@ export const AnalysisFiltersSchema = {
                 }
             ]
         },
+        precedence_violation: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/PrecedenceRule'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         case_attribute: {
             anyOf: [
                 {
@@ -2331,6 +2341,56 @@ export const NewPasswordSchema = {
     type: 'object',
     required: ['token', 'new_password'],
     title: 'NewPassword'
+} as const;
+
+export const PrecedenceRequestSchema = {
+    properties: {
+        filters: {
+            '$ref': '#/components/schemas/AnalysisFilters'
+        },
+        rule: {
+            '$ref': '#/components/schemas/PrecedenceRule'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['rule'],
+    title: 'PrecedenceRequest'
+} as const;
+
+export const PrecedenceResultSchema = {
+    properties: {
+        evaluated_case_count: {
+            type: 'integer',
+            title: 'Evaluated Case Count'
+        },
+        violated_case_count: {
+            type: 'integer',
+            title: 'Violated Case Count'
+        }
+    },
+    type: 'object',
+    required: ['evaluated_case_count', 'violated_case_count'],
+    title: 'PrecedenceResult'
+} as const;
+
+export const PrecedenceRuleSchema = {
+    properties: {
+        required_activity: {
+            type: 'string',
+            pattern: '\\S',
+            title: 'Required Activity'
+        },
+        dependent_activity: {
+            type: 'string',
+            pattern: '\\S',
+            title: 'Dependent Activity'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['required_activity', 'dependent_activity'],
+    title: 'PrecedenceRule'
 } as const;
 
 export const PreviewColumnSchema = {

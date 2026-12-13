@@ -5,6 +5,7 @@ import { FiArrowLeft } from "react-icons/fi"
 import {
   type AnalysisFilters,
   LogsService,
+  type PrecedenceRule,
   type TransitionFilter,
   type VariantFilters,
   type VariantItem,
@@ -23,6 +24,7 @@ import {
   number,
   percent,
 } from "./model"
+import { PrecedenceCheck } from "./PrecedenceCheck"
 import { type AppliedVariant, ProcessMap } from "./ProcessMap"
 import { DetailDrawer, Problem } from "./Shared"
 import { StatisticsBoardScreen } from "./statistics/StatisticsBoardScreen"
@@ -56,6 +58,7 @@ export function AnalysisScreen({
   const [filters, setFilters] = useState<AnalysisFilters>({})
   const [statisticsActions, setStatisticsActions] =
     useState<HTMLDivElement | null>(null)
+  const [rulesOpen, setRulesOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(true)
   const [variantFilters, setVariantFilters] = useState<VariantFilters>({})
   const [variantPage, setVariantPage] = useState(1)
@@ -68,7 +71,8 @@ export function AnalysisScreen({
   const [pulse, setPulse] = useState(0)
   const [showUpdating, setShowUpdating] = useState(false)
   const [transition, setTransition] = useState<TransitionFilter>()
-  const [transitionFilters, setTransitionFilters] = useState<AnalysisFilters>()
+  const [precedence, setPrecedence] = useState<PrecedenceRule>()
+  const [drilldownFilters, setDrilldownFilters] = useState<AnalysisFilters>()
   const [casePage, setCasePage] = useState(1)
   const [caseId, setCaseId] = useState<string>()
 
@@ -121,7 +125,7 @@ export function AnalysisScreen({
       })) as Analysis
       return data.graph.nodes.map(({ label }) => label).sort((a, b) => a.localeCompare(b))
     },
-    enabled: (filtersOpen && !statisticsOpen) || statisticsOpen,
+    enabled: filtersOpen || statisticsOpen || rulesOpen,
     staleTime: Infinity,
   })
   const variants = useQuery({
@@ -227,7 +231,7 @@ export function AnalysisScreen({
     setFilters(next)
     setVariantPage(1)
     setCasePage(1)
-    if (view === "cases") setTransitionFilters(undefined)
+    if (view === "cases") setDrilldownFilters(undefined)
   }
 
   function updateVariantFilters(next: VariantFilters) {
@@ -244,10 +248,19 @@ export function AnalysisScreen({
 
   function openCases(next?: TransitionFilter) {
     setTransition(next)
-    setTransitionFilters(next ? frame?.filters : undefined)
+    setPrecedence(undefined)
+    setDrilldownFilters(next ? frame?.filters : undefined)
     setCasePage(1)
     setView("cases")
     if (statisticsOpen) setStatisticsOpen(false)
+  }
+
+  function openViolations(rule: PrecedenceRule) {
+    setTransition(undefined)
+    setPrecedence(rule)
+    setDrilldownFilters(frame?.filters)
+    setCasePage(1)
+    setView("cases")
   }
 
   return (
@@ -347,6 +360,15 @@ export function AnalysisScreen({
               </strong>
             </span>
             <div className="pm-map-tabs">
+              <button type="button" className="pm-btn pm-ghost" aria-pressed={rulesOpen}
+                onClick={() => {
+                  setRulesOpen(!rulesOpen)
+                  setPanelOpen(true)
+                  setActiveEdge(undefined)
+                }}
+              >
+                Проверка правила
+              </button>
               {frame?.frequent && (
                 <button
                   type="button"
@@ -450,7 +472,11 @@ export function AnalysisScreen({
           )}
         </main>
         <aside className="pm-analysis-side" hidden={!panelOpen}>
-          {compareIds && !showingDetail && (
+          {rulesOpen && frame && !showingDetail && view !== "statistics" && (
+            <PrecedenceCheck logId={logId} activities={allActivities.data ?? []} filters={frame.filters}
+              openViolations={openViolations} close={() => setRulesOpen(false)} />
+          )}
+          {compareIds && !showingDetail && !rulesOpen && (
             frame?.comparing && frame.applied.every((id, i) => id === compareIds[i]) ? (
               <VariantComparison variants={frame.variants} ids={compareIds} total={variants.data?.summary.case_count} close={() => setCompareIds(undefined)} />
             ) : (
@@ -460,7 +486,7 @@ export function AnalysisScreen({
               </div>
             )
           )}
-          <div className="pm-variant-pane" hidden={showingDetail || !!compareIds}>
+          <div className="pm-variant-pane" hidden={showingDetail || !!compareIds || rulesOpen}>
             <VariantPanel
               data={variants.data}
               error={variants.error}
@@ -587,12 +613,14 @@ export function AnalysisScreen({
           logId={logId}
           page={casePage}
           setPage={setCasePage}
-          filters={transitionFilters ?? mapFilters}
+          filters={drilldownFilters ?? mapFilters}
           timezone={log.data?.timezone ?? "UTC"}
           transition={transition}
+          precedence={precedence}
           clearTransition={() => {
             setTransition(undefined)
-            setTransitionFilters(undefined)
+            setPrecedence(undefined)
+            setDrilldownFilters(undefined)
             setCasePage(1)
           }}
           openCase={setCaseId}
@@ -648,6 +676,7 @@ export function AnalysisScreen({
           caseId={caseId}
           timezone={log.data?.timezone ?? "UTC"}
           transition={transition}
+          precedence={precedence}
           close={() => setCaseId(undefined)}
         />
       )}
