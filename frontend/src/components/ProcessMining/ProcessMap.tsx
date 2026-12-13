@@ -240,6 +240,7 @@ interface Props {
   layout: ElkNode
   pulse: number
   comparison: AppliedVariant[]
+  focusedRoute?: string[]
   mode: "frequency" | "time"
   activeEdge: string | undefined
   showEdge: (edge: GraphEdge) => void
@@ -250,6 +251,7 @@ export function ProcessMap({
   layout,
   pulse,
   comparison,
+  focusedRoute,
   mode,
   activeEdge,
   showEdge,
@@ -258,6 +260,16 @@ export function ProcessMap({
   const [preview, setPreview] = useState<string>()
   const focused = preview ?? pinned
   const selectedEdge = graph.edges.find((item) => edgeId(item) === activeEdge)
+
+  const route = useMemo(() => {
+    if (!focusedRoute) return undefined
+    const ids = new Map(graph.nodes.map(({ id, label }) => [label, id]))
+    const steps = focusedRoute.map((label) => ids.get(label))
+    return {
+      nodes: new Set(steps),
+      edges: new Set(steps.slice(1).map((id, i) => `${steps[i]}:${id}`)),
+    }
+  }, [focusedRoute, graph.nodes])
 
   const nodes = useMemo<MapNode[]>(() => {
     const positions = new Map(
@@ -279,7 +291,9 @@ export function ProcessMap({
               data: {
                 label: node.label,
                 count: node.event_count,
-                membership: membership(node.variant_ids, comparison, focused),
+                membership: route
+                  ? { text: "", color: routeColors[0], dimmed: !route.nodes.has(node.id) }
+                  : membership(node.variant_ids, comparison, focused),
                 active:
                   node.id === selectedEdge?.source ||
                   node.id === selectedEdge?.target,
@@ -288,7 +302,7 @@ export function ProcessMap({
           ]
         : []
     })
-  }, [layout, graph.nodes, comparison, focused, selectedEdge])
+  }, [layout, graph.nodes, comparison, focused, selectedEdge, route])
 
   const edges = useMemo<MapEdge[]>(() => {
     const labels = new Map(graph.nodes.map((node) => [node.id, node.label]))
@@ -299,7 +313,9 @@ export function ProcessMap({
       const id = edgeId(edge)
       const section = sections.get(id)
       if (!section) return []
-      const member = membership(edge.variant_ids, comparison, focused)
+      const member = route
+        ? { text: "", color: route.edges.has(id) ? routeColors[0] : normalColor, dimmed: !route.edges.has(id) }
+        : membership(edge.variant_ids, comparison, focused)
       const selected = id === activeEdge
       const color = selected && !member.text ? "#404bb1" : member.color
       const width = Math.min(
@@ -366,6 +382,7 @@ export function ProcessMap({
     focused,
     pulse,
     showEdge,
+    route,
   ])
 
   return (

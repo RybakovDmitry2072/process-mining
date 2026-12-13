@@ -47,6 +47,7 @@ export function AnalysisScreen({
   useEffect(() => {
     if (statisticsOpen) setStatisticsVisited(true)
   }, [statisticsOpen])
+  const [focusFrequent, setFocusFrequent] = useState(false)
   const [mode, setMode] = useState<"frequency" | "time">("frequency")
   const [filters, setFilters] = useState<AnalysisFilters>({})
   const [statisticsActions, setStatisticsActions] =
@@ -91,6 +92,7 @@ export function AnalysisScreen({
         signal.throwIfAborted()
         return {
           graph: data.graph,
+          frequent: data.variants?.[0],
           summary: data.summary,
           layout,
           filters: mapFilters,
@@ -313,6 +315,18 @@ export function AnalysisScreen({
               </strong>
             </span>
             <div className="pm-map-tabs">
+              {frame?.frequent && (
+                <button
+                  type="button"
+                  className="pm-btn pm-ghost"
+                  aria-pressed={focusFrequent}
+                  onClick={() => setFocusFrequent(!focusFrequent)}
+                  title={`${number(frame.frequent.case_count)} экземпляров · ${percent(frame.frequent.case_share)}`}
+                >
+                  Самый частый маршрут
+                </button>
+              )}
+
               <button
                 type="button"
                 className="pm-btn pm-ghost"
@@ -376,6 +390,7 @@ export function AnalysisScreen({
                 graph={frame.graph}
                 layout={frame.layout}
                 comparison={comparison}
+                focusedRoute={focusFrequent ? frame.frequent?.activities : undefined}
                 mode={mode}
                 activeEdge={activeEdge}
                 pulse={pulse}
@@ -443,7 +458,7 @@ export function AnalysisScreen({
                 {source} → {target}
               </h3>
               <dl className="pm-detail-enter" key={edgeId(edge)}>
-                <div>
+                <div title="Одна заявка может пройти через переход несколько раз.">
                   <dt>Вхождения перехода</dt>
                   <dd>{number(edge.occurrence_count)}</dd>
                 </div>
@@ -452,7 +467,7 @@ export function AnalysisScreen({
                   <dd>{number(edge.case_count)}</dd>
                 </div>
                 <div>
-                  <dt>Медиана интервала</dt>
+                  <dt title="Медиана по всем вхождениям. Интервал между отметками может включать ожидание и работу.">Медиана интервала</dt>
                   <dd>{duration(edge.median_interval_seconds)}</dd>
                 </div>
               </dl>
