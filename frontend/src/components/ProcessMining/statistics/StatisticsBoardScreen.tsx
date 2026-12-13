@@ -10,7 +10,7 @@ import {
 import { AnalysisMenu } from "../AnalysisMenu"
 import { GeneralFilters } from "../GeneralFilters"
 import { DetailDrawer, Problem } from "../Shared"
-import { newWidget, widgetLabels, widgetTitle } from "./catalog"
+import { newWidget, overviewWidgets, widgetLabels, widgetTitle } from "./catalog"
 import { ExploreDetails } from "./ExploreDetails"
 import {
   displayLabels,
@@ -143,6 +143,18 @@ function BoardEditor({
   const disabled = status.kind === "loading"
   const atLimit =
     catalog.data !== undefined && widgets.length >= catalog.data.max_widgets
+
+  function addOverview() {
+    const rect = canvas.current?.getBoundingClientRect()
+    if (!rect || !catalog.data || catalog.data.max_widgets < 3) return
+    const cards = overviewWidgets(
+      catalog.data.widgets,
+      { x: 24 - viewport.x / viewport.zoom, y: 24 - viewport.y / viewport.zoom },
+      rect.width / viewport.zoom - 48,
+    )
+    if (!cards.length) return
+    change((current) => current.widgets?.length ? current : { ...current, widgets: cards })
+  }
 
   function add(card: Widget) {
     const rect = canvas.current?.getBoundingClientRect()
@@ -406,6 +418,13 @@ function BoardEditor({
             <FiBarChart2 />
             <h2>Холст пока пуст</h2>
             <p>Добавьте показатель или график из каталога.</p>
+            {catalog.data && catalog.data.max_widgets >= 3 &&
+              catalog.data.widgets.some(({ type }) => type === "kpi") &&
+              catalog.data.widgets.some(({ type }) => type === "case_duration_histogram") && (
+                <button type="button" className="pm-btn pm-primary" disabled={disabled} onClick={addOverview}>
+                  Добавить обзор процесса
+                </button>
+              )}
           </div>
         )}
       </div>

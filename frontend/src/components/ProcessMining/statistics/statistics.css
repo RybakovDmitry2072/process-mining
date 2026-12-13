@@ -378,3 +378,6 @@
   color: var(--pm-primary);
   text-decoration: underline;
 }
+.pm-stat-empty button {
+  pointer-events: auto;
+}
