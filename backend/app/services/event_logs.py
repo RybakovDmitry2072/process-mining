@@ -140,6 +140,22 @@ async def load_log_events(session: AsyncSession, log_id: UUID) -> Sequence[Event
     ).all()
 
 
+async def release_log_read_transaction(session: AsyncSession) -> None:
+    # Keep loaded values available to the worker after rollback ends the transaction.
+    session.expunge_all()
+    await session.rollback()
+
+
+async def load_analysis_inputs(
+    session: AsyncSession, log: EventLog, filters: AnalysisFilters
+) -> tuple[ZoneInfo, Sequence[Event], CaseAttributes]:
+    journal_timezone = ZoneInfo(log.settings["timezone"])
+    events = await load_log_events(session, log.id)
+    case_attributes = await load_filter_attributes(session, log.id, filters)
+    await release_log_read_transaction(session)
+    return journal_timezone, events, case_attributes
+
+
 async def analyze_event_log(
     session: AsyncSession,
     log: EventLog,
@@ -147,11 +163,9 @@ async def analyze_event_log(
     *,
     include_variants: bool = True,
 ) -> dict:
-    journal_timezone = ZoneInfo(log.settings["timezone"])
-    events = await load_log_events(session, log.id)
-    case_attributes = await load_filter_attributes(session, log.id, filters)
-    session.expunge_all()
-    await session.rollback()
+    journal_timezone, events, case_attributes = await load_analysis_inputs(
+        session, log, filters
+    )
     return await run_heavy_work(
         partial(
             build_analysis,
@@ -167,11 +181,9 @@ async def analyze_event_log(
 async def search_event_log_variants(
     session: AsyncSession, log: EventLog, request: VariantSearchRequest
 ) -> VariantSearchResponse:
-    journal_timezone = ZoneInfo(log.settings["timezone"])
-    events = await load_log_events(session, log.id)
-    case_attributes = await load_filter_attributes(session, log.id, request.filters)
-    session.expunge_all()
-    await session.rollback()
+    journal_timezone, events, case_attributes = await load_analysis_inputs(
+        session, log, request.filters
+    )
 
     def find_variants() -> VariantSearchResponse:
         cases = iter_filtered_cases(

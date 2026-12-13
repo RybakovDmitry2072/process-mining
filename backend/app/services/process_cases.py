@@ -14,7 +14,10 @@ from app.api.schemas.logs import (
 )
 from app.core.workers import run_heavy_work
 from app.models import Case, Event, EventLog
-from app.services.event_logs import load_filter_attributes
+from app.services.event_logs import (
+    load_filter_attributes,
+    release_log_read_transaction,
+)
 from app.services.process_analysis import (
     CaseTrace,
     event_order_key,
@@ -46,8 +49,7 @@ async def search_log_cases(
     ).all()
     journal_timezone = ZoneInfo(log.settings["timezone"])
     case_attributes = await load_filter_attributes(session, log.id, request.filters)
-    session.expunge_all()
-    await session.rollback()
+    await release_log_read_transaction(session)
 
     def find_cases() -> CaseSearchResponse:
         events_in_log = [event for event, _ in rows]
@@ -87,8 +89,7 @@ async def load_case_timeline(
         return None
 
     events = (await session.exec(select(Event).where(Event.case_ref == case.id))).all()
-    session.expunge_all()
-    await session.rollback()
+    await release_log_read_transaction(session)
 
     def build_timeline() -> CaseTimelineResponse:
         ordered_events = sorted(events, key=event_order_key)

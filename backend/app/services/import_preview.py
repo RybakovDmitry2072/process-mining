@@ -216,13 +216,45 @@ def normalize_import(
             "Назначь разные существующие колонки и укажи хотя бы одну роль времени.",
         )
 
+    columns = _preview_columns(names, roles, request)
+    uses_datetime = any(column.data_type == "datetime" for column in columns)
+    if request.timezone is None and uses_datetime:
+        raise InvalidPreview(
+            "invalid_request", "Укажи часовой пояс, например Europe/Moscow."
+        )
+    try:
+        zone = ZoneInfo(request.timezone) if request.timezone is not None else None
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise InvalidPreview("invalid_request", "Неизвестный часовой пояс.") from error
+
+    typed = request.mapping is not None or request.column_types is not None
+    rows: list[PreviewRow] = []
+    for row_number, cells in records:
+        if len(cells) > len(columns):
+            raise InvalidPreview(
+                "invalid_source", f"В строке {row_number} больше ячеек, чем заголовков."
+            )
+        padded_cells = list(cells) + [None] * (len(columns) - len(cells))
+        row = PreviewRow(
+            row=row_number, values=[cell_text(cell) for cell in padded_cells]
+        )
+        if typed:
+            normalize_row(row, padded_cells, columns, roles, zone)
+        rows.append(row)
+
+    return ImportPreviewResponse(columns=columns, rows=rows)
+
+
+def _preview_columns(
+    names: list[str], roles: dict[int, str], request: ImportPreviewRequest
+) -> list[PreviewColumn]:
     overrides = request.column_types or {}
     if any(not 0 <= i < len(names) for i in overrides):
         raise InvalidPreview(
             "invalid_column_types", "Указан несуществующий индекс колонки."
         )
 
-    columns = []
+    columns: list[PreviewColumn] = []
     for index, name in enumerate(names):
         role = roles.get(index, "")
         expected_type = ROLE_TYPES.get(role)
@@ -252,33 +284,7 @@ def normalize_import(
                 index=index, name=name, **option.model_dump(exclude_none=True)
             )
         )
-
-    uses_datetime = any(column.data_type == "datetime" for column in columns)
-    if request.timezone is None and uses_datetime:
-        raise InvalidPreview(
-            "invalid_request", "Укажи часовой пояс, например Europe/Moscow."
-        )
-    try:
-        zone = ZoneInfo(request.timezone) if request.timezone is not None else None
-    except (ZoneInfoNotFoundError, ValueError) as error:
-        raise InvalidPreview("invalid_request", "Неизвестный часовой пояс.") from error
-
-    typed = request.mapping is not None or request.column_types is not None
-    rows = []
-    for row_number, cells in records:
-        if len(cells) > len(columns):
-            raise InvalidPreview(
-                "invalid_source", f"В строке {row_number} больше ячеек, чем заголовков."
-            )
-        padded_cells = list(cells) + [None] * (len(columns) - len(cells))
-        row = PreviewRow(
-            row=row_number, values=[cell_text(cell) for cell in padded_cells]
-        )
-        if typed:
-            normalize_row(row, padded_cells, columns, roles, zone)
-        rows.append(row)
-
-    return ImportPreviewResponse(columns=columns, rows=rows)
+    return columns
 
 
 def normalize_row(
@@ -289,7 +295,7 @@ def normalize_row(
     zone: ZoneInfo | None,
 ) -> None:
     typed_values: list[CellValue] = []
-    errors = []
+    errors: list[PreviewError] = []
     for value, column in zip(cells, columns, strict=True):
         role = roles.get(column.index)
         try:

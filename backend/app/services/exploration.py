@@ -5,6 +5,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import partial
+from itertools import pairwise
 from math import floor
 from statistics import median
 from typing import cast
@@ -20,6 +21,7 @@ from app.api.schemas.exploration import (
     ExploreDrillResponse,
     ExploreField,
     ExploreFilter,
+    ExploreGroup,
     ExploreParams,
     ExploreRow,
     ExploreSource,
@@ -28,7 +30,11 @@ from app.api.schemas.exploration import (
 from app.api.schemas.imports_drafts import CellValue
 from app.core.workers import run_heavy_work
 from app.models import Case, Event, EventLog
-from app.services.event_logs import load_case_attributes, load_log_events
+from app.services.event_logs import (
+    load_case_attributes,
+    load_log_events,
+    release_log_read_transaction,
+)
 from app.services.exploration_fields import InvalidExploration, parse_timestamp
 from app.services.process_analysis import (
     CaseAttributes,
@@ -40,6 +46,7 @@ from app.services.process_analysis import (
 MAX_POINTS = 2000
 UTC = timezone.utc
 RowValue = CellValue | datetime | tuple[str, ...]
+PreparedFilter = tuple[ExploreField, ExploreFilter, RowValue]
 
 
 def utc(timestamp: datetime) -> datetime:
@@ -81,7 +88,7 @@ def records(
                 },
             }
     else:
-        for previous, current in zip(events, events[1:], strict=False):
+        for previous, current in pairwise(events):
             timestamp = utc(current.occurred_at)
             yield {
                 **case,
@@ -131,6 +138,15 @@ def matches(actual: RowValue, condition: ExploreFilter, expected: RowValue) -> b
                 a, b = cast(float, actual), cast(float, expected)
                 return a >= b if condition.operator == "gte" else a <= b
             return False
+
+
+def _matches_filters(
+    record: dict[str, RowValue], conditions: Sequence[PreparedFilter]
+) -> bool:
+    return all(
+        matches(measure_value(record, field), rule, expected)
+        for field, rule, expected in conditions
+    )
 
 
 def bucket_start(at: datetime, step: ExploreStep, zone: ZoneInfo) -> datetime:
@@ -203,10 +219,8 @@ class ChartCalculation:
             }[params.source]
         )
 
-    def prepare(
-        self, conditions: list[ExploreFilter]
-    ) -> list[tuple[ExploreField, ExploreFilter, RowValue]]:
-        result = []
+    def prepare(self, conditions: list[ExploreFilter]) -> list[PreparedFilter]:
+        result: list[PreparedFilter] = []
         for condition in conditions:
             spec = self.fields[condition.field]
             expected: RowValue = condition.value
@@ -226,10 +240,7 @@ class ChartCalculation:
             not isinstance(value, datetime) or value >= spec.to_at
         ):
             return
-        if not all(
-            matches(measure_value(record, field), rule, expected)
-            for field, rule, expected in self.filters
-        ):
+        if not _matches_filters(record, self.filters):
             return
 
         numeric = None
@@ -246,27 +257,32 @@ class ChartCalculation:
                 if type(group_value) in {float, int}:
                     self.binned.append((float(cast(float, group_value)), case_ref))
                 return
-            if group.step is not None:
-                if not isinstance(group_value, datetime):
-                    return
-                key = bucket_start(group_value, group.step, self.zone)
-            else:
-                group_identity: object = group_value
-                if group.field == "case.route":
-                    group_identity = record["case.activity"]
-                if group.field == "transition.name":
-                    group_identity = (
-                        record["transition.from"],
-                        record["transition.to"],
-                    )
-                key = stable_id("g", (json.dumps(group_identity, ensure_ascii=False),))
-                self.original_values[key] = group_value
+            group_key = self._group_key(group, group_value, record)
+            if group_key is None:
+                return
+            key = group_key
 
-        hit = bool(self.numerator) and all(
-            matches(measure_value(record, field), rule, expected)
-            for field, rule, expected in self.numerator
-        )
+        hit = bool(self.numerator) and _matches_filters(record, self.numerator)
         self.samples[key].add(case_ref, numeric, hit)
+
+    def _group_key(
+        self, group: ExploreGroup, value: RowValue, record: dict[str, RowValue]
+    ) -> str | datetime | None:
+        if group.step is not None:
+            if isinstance(value, datetime):
+                return bucket_start(value, group.step, self.zone)
+            return None
+
+        # Labels can coincide when an activity name contains the route separator.
+        identity: object = value
+        if group.field == "case.route":
+            identity = record["case.activity"]
+        elif group.field == "transition.name":
+            identity = (record["transition.from"], record["transition.to"])
+
+        key = stable_id("g", (json.dumps(identity, ensure_ascii=False),))
+        self.original_values[key] = value
+        return key
 
     def row(self, key: str, label: str, sample: Sample) -> ExploreRow:
         operation = self.params.operation
@@ -369,24 +385,7 @@ class ChartCalculation:
         elif group.kind == "bins":
             self.calculated = list(self.histogram_rows(group.bins))
         else:
-            rows = []
-            for key, sample in self.samples.items():
-                assert isinstance(key, str)
-                value = self.original_values[key]
-                label = "Не указано" if value is None else str(value)
-                if isinstance(value, bool):
-                    label = "Да" if value else "Нет"
-                rows.append((self.row(key, label, sample), sample))
-            rows.sort(key=lambda item: (item[0].label, item[0].key))
-            if self.params.sort != "label":
-                descending = self.params.sort == "desc"
-                rows.sort(
-                    key=lambda item: (
-                        item[0].value is None,
-                        (-1 if descending else 1) * (item[0].value or 0),
-                    )
-                )
-            self.calculated = rows[: self.params.limit]
+            self.calculated = self._category_rows()
         unit = "count"
         if self.params.operation == "case_rate":
             unit = "share"
@@ -395,6 +394,26 @@ class ChartCalculation:
         return ExploreData.model_validate(
             {"unit": unit, "rows": [row for row, _ in self.calculated]}
         )
+
+    def _category_rows(self) -> list[tuple[ExploreRow, Sample]]:
+        rows: list[tuple[ExploreRow, Sample]] = []
+        for key, sample in self.samples.items():
+            assert isinstance(key, str)
+            value = self.original_values[key]
+            label = "Не указано" if value is None else str(value)
+            if isinstance(value, bool):
+                label = "Да" if value else "Нет"
+            rows.append((self.row(key, label, sample), sample))
+        rows.sort(key=lambda item: (item[0].label, item[0].key))
+        if self.params.sort != "label":
+            descending = self.params.sort == "desc"
+            rows.sort(
+                key=lambda item: (
+                    item[0].value is None,
+                    (-1 if descending else 1) * (item[0].value or 0),
+                )
+            )
+        return rows[: self.params.limit]
 
 
 def drill_case_ids(
@@ -434,8 +453,7 @@ async def query_drill(
     zone = ZoneInfo(log.settings["timezone"])
     events = await load_log_events(session, log_id)
     attributes = await load_case_attributes(session, log_id)
-    session.expunge_all()
-    await session.rollback()
+    await release_log_read_transaction(session)
     ids = await run_heavy_work(
         partial(drill_case_ids, events, attributes, zone, request, fields)
     )

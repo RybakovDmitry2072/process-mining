@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from itertools import pairwise
 from statistics import median
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -80,8 +81,7 @@ def build_case_checks(
         expected = (transition.from_activity, transition.to_activity)
 
         def has_transition(trace: CaseTrace) -> bool:
-            pairs = zip(trace.activities, trace.activities[1:], strict=False)
-            return any(pair == expected for pair in pairs)
+            return expected in pairwise(trace.activities)
 
         checks.append(has_transition)
 
@@ -154,7 +154,7 @@ def event_order_key(event: Event) -> tuple[datetime, bool, int, int]:
 def iter_transition_intervals(
     events: Sequence[Event],
 ) -> Iterator[tuple[Transition, float]]:
-    for previous, current in zip(events, events[1:], strict=False):
+    for previous, current in pairwise(events):
         yield (
             (previous.activity, current.activity),
             (current.occurred_at - previous.occurred_at).total_seconds(),
@@ -210,7 +210,7 @@ def collect_analysis_stats(
             trace.observed_duration_seconds
         )
 
-        case_edges = set()
+        case_edges: set[Transition] = set()
         for edge, interval in iter_transition_intervals(case_events):
             stats.edge_intervals.setdefault(edge, []).append(interval)
             case_edges.add(edge)
@@ -230,7 +230,7 @@ def collect_variant_membership(
         variant_id = stable_id("v", activities)
         for activity in activities:
             node_variants[activity].add(variant_id)
-        for edge in zip(activities, activities[1:], strict=False):
+        for edge in pairwise(activities):
             edge_variants[edge].add(variant_id)
 
     return node_variants, edge_variants

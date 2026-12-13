@@ -86,40 +86,9 @@ def prepare_records(
     attribute_indices = {
         parsed.columns[index].name: index for index in request.mapping.case_attributes
     }
-    errors = []
-    case_attributes: dict[str, dict[str, CellValue]] = {}
-    timestamps: set[tuple[str, datetime]] = set()
-    cases_with_ties = set()
-
-    for row in rows_to_validate:
-        errors.extend(row.errors or [])
-        if row.event is None:
-            continue
-
-        case_id = row.event.case_id
-        attributes = case_attributes.setdefault(case_id, {})
-        for name, value in (row.case_attributes or {}).items():
-            if value is None:
-                continue
-            if name in attributes and attributes[name] != value:
-                errors.append(
-                    PreviewError(
-                        row=row.row,
-                        column_index=attribute_indices[name],
-                        field="case_attributes",
-                        message=f"Атрибут «{name}» меняется у экземпляра «{case_id}».",
-                    )
-                )
-            else:
-                attributes[name] = value
-
-        timestamp = (case_id, row.event.occurred_at)
-        if timestamp in timestamps:
-            cases_with_ties.add(case_id)
-        timestamps.add(timestamp)
-
-    if errors:
-        raise InvalidEventRows(errors)
+    case_attributes, cases_with_ties = _validate_rows(
+        rows_to_validate, attribute_indices
+    )
 
     warnings = []
     if cases_with_ties:
@@ -152,6 +121,47 @@ def prepare_records(
         if row.event is not None
     ]
     return log, list(cases.values()), events
+
+
+def _validate_rows(
+    rows: Iterable[PreviewRow], attribute_indices: Mapping[str, int]
+) -> tuple[dict[str, dict[str, CellValue]], set[str]]:
+    errors: list[PreviewError] = []
+    case_attributes: dict[str, dict[str, CellValue]] = {}
+    timestamps: set[tuple[str, datetime]] = set()
+    cases_with_ties: set[str] = set()
+
+    for row in rows:
+        errors.extend(row.errors or [])
+        event = row.event
+        if event is None:
+            continue
+
+        case_id = event.case_id
+        attributes = case_attributes.setdefault(case_id, {})
+        for name, value in (row.case_attributes or {}).items():
+            if value is None:
+                continue
+            if name in attributes and attributes[name] != value:
+                errors.append(
+                    PreviewError(
+                        row=row.row,
+                        column_index=attribute_indices[name],
+                        field="case_attributes",
+                        message=f"Атрибут «{name}» меняется у экземпляра «{case_id}».",
+                    )
+                )
+            else:
+                attributes[name] = value
+
+        timestamp = (case_id, event.occurred_at)
+        if timestamp in timestamps:
+            cases_with_ties.add(case_id)
+        timestamps.add(timestamp)
+
+    if errors:
+        raise InvalidEventRows(errors)
+    return case_attributes, cases_with_ties
 
 
 async def commit_import_draft(

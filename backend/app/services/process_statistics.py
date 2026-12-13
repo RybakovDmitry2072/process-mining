@@ -1,6 +1,7 @@
 from bisect import bisect_right
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import date, timedelta, timezone
 from functools import partial
 from statistics import median
@@ -33,7 +34,9 @@ from app.api.schemas.statistics import (
     KPIData,
     KPIResult,
     KPIWidget,
+    Metric,
     Period,
+    QueryWidget,
     StartsData,
     StartsPoint,
     StartsResult,
@@ -48,9 +51,18 @@ from app.api.schemas.statistics import (
 )
 from app.core.workers import run_heavy_work
 from app.models import Event, EventLog
-from app.services.event_logs import load_case_attributes, load_log_events
+from app.services.event_logs import (
+    load_case_attributes,
+    load_log_events,
+    release_log_read_transaction,
+)
 from app.services.exploration import ChartCalculation, records
-from app.services.process_analysis import CaseAttributes, iter_filtered_cases, stable_id
+from app.services.process_analysis import (
+    CaseAttributes,
+    CaseTrace,
+    iter_filtered_cases,
+    stable_id,
+)
 
 MAX_PERIODS = 5000
 
@@ -113,6 +125,94 @@ def histogram(durations: list[float], bin_count: int) -> list[HistogramBin]:
     ]
 
 
+@dataclass
+class _StatisticsTotals:
+    starts: dict[Period, Counter[date]]
+    attributes: dict[str, Counter[tuple[bool, CellValue]]]
+    case_count: int = 0
+    event_count: int = 0
+    durations: list[float] = field(default_factory=list)
+    routes: Counter[tuple[str, ...]] = field(default_factory=Counter)
+    activity_events: Counter[str] = field(default_factory=Counter)
+    activity_cases: Counter[str] = field(default_factory=Counter)
+
+
+def _collect_totals(
+    cases: Iterable[tuple[CaseTrace, list[Event]]],
+    widgets: Sequence[QueryWidget],
+    journal_timezone: ZoneInfo,
+    charts: dict[UUID, ChartCalculation],
+    kpis: set[Metric],
+    show_variants: bool,
+) -> _StatisticsTotals:
+    starts: dict[Period, Counter[date]] = {
+        widget.params.interval: Counter()
+        for widget in widgets
+        if isinstance(widget, StartsWidget)
+    }
+    attributes: dict[str, Counter[tuple[bool, CellValue]]] = {
+        widget.params.attribute: Counter()
+        for widget in widgets
+        if isinstance(widget, AttributeWidget)
+    }
+    count_routes = "variant_count" in kpis or show_variants
+    count_activities = any(isinstance(widget, ActivityWidget) for widget in widgets)
+    collect_durations = "median_duration" in kpis or any(
+        isinstance(widget, HistogramWidget) for widget in widgets
+    )
+
+    totals = _StatisticsTotals(starts=starts, attributes=attributes)
+    charts_by_source: dict[ExploreSource, list[ChartCalculation]] = {}
+    for chart in charts.values():
+        charts_by_source.setdefault(chart.params.source, []).append(chart)
+
+    for trace, case_events in cases:
+        case_ref = case_events[0].case_ref
+        for source, calculations in charts_by_source.items():
+            for record in records(trace, case_events, source):
+                for calculation in calculations:
+                    calculation.add(case_ref, record)
+        totals.case_count += 1
+        totals.event_count += len(case_events)
+        if count_routes:
+            totals.routes[trace.activities] += 1
+        if count_activities:
+            totals.activity_events.update(trace.activities)
+            totals.activity_cases.update(set(trace.activities))
+        if collect_durations:
+            totals.durations.append(trace.observed_duration_seconds)
+        if totals.starts:
+            first = trace.first_event_at
+            if first.tzinfo is None:
+                first = first.replace(tzinfo=timezone.utc)
+            day = first.astimezone(journal_timezone).date()
+            for interval, counts in totals.starts.items():
+                counts[period_start(day, interval)] += 1
+        for attribute, attribute_counts in totals.attributes.items():
+            value = trace.attributes.get(attribute)
+            # JSON booleans are distinct from the numbers 0 and 1.
+            attribute_counts[isinstance(value, bool), value] += 1
+    return totals
+
+
+def _rank_variants(
+    routes: Counter[tuple[str, ...]], case_count: int
+) -> list[VariantStatisticsItem]:
+    ranked_routes = sorted(
+        ((stable_id("v", steps), steps, count) for steps, count in routes.items()),
+        key=lambda row: (-row[2], row[0]),
+    )
+    return [
+        VariantStatisticsItem(
+            variant_id=variant_id,
+            activities=list(steps),
+            case_count=count,
+            case_share=count / case_count,
+        )
+        for variant_id, steps, count in ranked_routes[:MAX_TOP]
+    ]
+
+
 def build_statistics(
     events: Sequence[Event],
     request: StatisticsQuery,
@@ -121,31 +221,14 @@ def build_statistics(
     case_attributes: CaseAttributes,
     chart_fields: dict[UUID, dict[str, ExploreField]] | None = None,
 ) -> StatisticsResponse:
-    starts: dict[Period, Counter[date]] = {
-        widget.params.interval: Counter()
-        for widget in request.widgets
-        if isinstance(widget, StartsWidget)
-    }
-    attributes: dict[str, Counter[tuple[bool, CellValue]]] = {
-        widget.params.attribute: Counter()
-        for widget in request.widgets
-        if isinstance(widget, AttributeWidget)
-    }
     kpis = {
         widget.params.metric
         for widget in request.widgets
         if isinstance(widget, KPIWidget)
     }
-    count_routes = "variant_count" in kpis or any(
+    show_variants = any(
         isinstance(widget, VariantsWidget) for widget in request.widgets
     )
-    count_activities = any(
-        isinstance(widget, ActivityWidget) for widget in request.widgets
-    )
-    collect_durations = "median_duration" in kpis or any(
-        isinstance(widget, HistogramWidget) for widget in request.widgets
-    )
-
     charts = {
         widget.id: ChartCalculation(
             widget.params, (chart_fields or {})[widget.id], journal_timezone
@@ -153,173 +236,120 @@ def build_statistics(
         for widget in request.widgets
         if isinstance(widget, ExploreWidget)
     }
-    by_source: dict[ExploreSource, list[ChartCalculation]] = {}
-    for chart in charts.values():
-        by_source.setdefault(chart.params.source, []).append(chart)
-
-    case_count = 0
-    event_count = 0
-    durations: list[float] = []
-    routes: Counter[tuple[str, ...]] = Counter()
-    activity_events: Counter[str] = Counter()
-    activity_cases: Counter[str] = Counter()
     cases = iter_filtered_cases(
         events,
         filters=request.filters,
         journal_timezone=journal_timezone,
         case_attributes=case_attributes,
     )
-    for trace, case_events in cases:
-        for source, calculations in by_source.items():
-            for record in records(trace, case_events, source):
-                for calculation in calculations:
-                    calculation.add(case_events[0].case_ref, record)
-        case_count += 1
-        event_count += len(case_events)
-        if count_routes:
-            routes[trace.activities] += 1
-        if count_activities:
-            activity_events.update(trace.activities)
-            activity_cases.update(set(trace.activities))
-        if collect_durations:
-            durations.append(trace.observed_duration_seconds)
-        if starts:
-            first = trace.first_event_at
-            if first.tzinfo is None:
-                first = first.replace(tzinfo=timezone.utc)
-            day = first.astimezone(journal_timezone).date()
-            for interval, counts in starts.items():
-                counts[period_start(day, interval)] += 1
-        for attribute, attribute_counts in attributes.items():
-            value = trace.attributes.get(attribute)
-            # JSON booleans are distinct from the numbers 0 and 1.
-            attribute_counts[isinstance(value, bool), value] += 1
+    totals = _collect_totals(
+        cases, request.widgets, journal_timezone, charts, kpis, show_variants
+    )
 
     results: list[WidgetResult] = []
     kpi_values = {
-        "case_count": case_count,
-        "event_count": event_count,
-        "variant_count": len(routes),
-        "median_duration": median(durations)
-        if durations and "median_duration" in kpis
+        "case_count": totals.case_count,
+        "event_count": totals.event_count,
+        "variant_count": len(totals.routes),
+        "median_duration": median(totals.durations)
+        if totals.durations and "median_duration" in kpis
         else None,
     }
     start_series = {
-        interval: period_points(counts, interval) for interval, counts in starts.items()
+        interval: period_points(counts, interval)
+        for interval, counts in totals.starts.items()
     }
     histograms = {
-        bin_count: histogram(durations, bin_count)
+        bin_count: histogram(totals.durations, bin_count)
         for bin_count in {
             widget.params.bins
             for widget in request.widgets
             if isinstance(widget, HistogramWidget)
         }
     }
-    variant_items = []
-    if any(isinstance(widget, VariantsWidget) for widget in request.widgets):
-        ranked_routes = sorted(
-            ((stable_id("v", steps), steps, count) for steps, count in routes.items()),
-            key=lambda row: (-row[2], row[0]),
-        )
-        variant_items = [
-            VariantStatisticsItem(
-                variant_id=variant_id,
-                activities=list(steps),
-                case_count=count,
-                case_share=count / case_count,
-            )
-            for variant_id, steps, count in ranked_routes[:MAX_TOP]
-        ]
+    variant_items = (
+        _rank_variants(totals.routes, totals.case_count) if show_variants else []
+    )
     ranked_activities = {
         measure: sorted(counts, key=lambda activity: (-counts[activity], activity))
         for measure, counts in (
-            ("event_count", activity_events),
-            ("case_count", activity_cases),
+            ("event_count", totals.activity_events),
+            ("case_count", totals.activity_cases),
         )
     }
 
     for widget in request.widgets:
+        result: WidgetResult
         if isinstance(widget, KPIWidget):
             metric = widget.params.metric
-            results.append(
-                KPIResult(
-                    id=widget.id,
-                    data=KPIData(
-                        metric=metric,
-                        value=kpi_values[metric],
-                        unit="seconds" if metric == "median_duration" else "count",
-                    ),
-                )
+            result = KPIResult(
+                id=widget.id,
+                data=KPIData(
+                    metric=metric,
+                    value=kpi_values[metric],
+                    unit="seconds" if metric == "median_duration" else "count",
+                ),
             )
         elif isinstance(widget, StartsWidget):
             interval = widget.params.interval
-            results.append(
-                StartsResult(
-                    id=widget.id,
-                    data=StartsData(
-                        interval=interval,
-                        points=start_series[interval],
-                    ),
-                )
+            result = StartsResult(
+                id=widget.id,
+                data=StartsData(
+                    interval=interval,
+                    points=start_series[interval],
+                ),
             )
         elif isinstance(widget, HistogramWidget):
-            results.append(
-                HistogramResult(
-                    id=widget.id,
-                    data=HistogramData(
-                        bins=histograms[widget.params.bins],
-                    ),
-                )
+            result = HistogramResult(
+                id=widget.id,
+                data=HistogramData(
+                    bins=histograms[widget.params.bins],
+                ),
             )
         elif isinstance(widget, ActivityWidget):
             measure = widget.params.measure
-            results.append(
-                ActivityResult(
-                    id=widget.id,
-                    data=ActivityData(
-                        measure=measure,
-                        items=[
-                            ActivityItem(
-                                activity=activity,
-                                event_count=activity_events[activity],
-                                case_count=activity_cases[activity],
-                            )
-                            for activity in ranked_activities[measure][
-                                : widget.params.limit
-                            ]
-                        ],
-                    ),
-                )
+            result = ActivityResult(
+                id=widget.id,
+                data=ActivityData(
+                    measure=measure,
+                    items=[
+                        ActivityItem(
+                            activity=activity,
+                            event_count=totals.activity_events[activity],
+                            case_count=totals.activity_cases[activity],
+                        )
+                        for activity in ranked_activities[measure][
+                            : widget.params.limit
+                        ]
+                    ],
+                ),
             )
         elif isinstance(widget, VariantsWidget):
-            results.append(
-                VariantsResult(
-                    id=widget.id,
-                    data=VariantsData(
-                        items=variant_items[: widget.params.limit],
-                    ),
-                )
+            result = VariantsResult(
+                id=widget.id,
+                data=VariantsData(
+                    items=variant_items[: widget.params.limit],
+                ),
             )
         elif isinstance(widget, ExploreWidget):
-            results.append(ExploreResult(id=widget.id, data=charts[widget.id].result()))
+            result = ExploreResult(id=widget.id, data=charts[widget.id].result())
         else:
             attribute = widget.params.attribute
             ranked_values = sorted(
-                attributes[attribute].items(),
+                totals.attributes[attribute].items(),
                 key=lambda item: (-item[1], item[0][1] is None, str(item[0][1])),
             )
-            results.append(
-                AttributeResult(
-                    id=widget.id,
-                    data=AttributeData(
-                        attribute=attribute,
-                        items=[
-                            AttributeItem(value=key[1], case_count=count)
-                            for key, count in ranked_values
-                        ],
-                    ),
-                )
+            result = AttributeResult(
+                id=widget.id,
+                data=AttributeData(
+                    attribute=attribute,
+                    items=[
+                        AttributeItem(value=key[1], case_count=count)
+                        for key, count in ranked_values
+                    ],
+                ),
             )
+        results.append(result)
     return StatisticsResponse(timezone=journal_timezone.key, widgets=results)
 
 
@@ -341,8 +371,7 @@ async def query_statistics(
     ):
         case_attributes = await load_case_attributes(session, log.id)
 
-    session.expunge_all()
-    await session.rollback()
+    await release_log_read_transaction(session)
     return await run_heavy_work(
         partial(
             build_statistics,

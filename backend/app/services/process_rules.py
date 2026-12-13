@@ -15,7 +15,7 @@ from app.api.schemas.logs import (
 )
 from app.core.workers import run_heavy_work
 from app.models import Event, EventLog
-from app.services.event_logs import load_filter_attributes, load_log_events
+from app.services.event_logs import load_analysis_inputs
 from app.services.process_analysis import (
     CaseAttributes,
     CaseTrace,
@@ -35,11 +35,9 @@ async def analyze_log_rules(
     filters: AnalysisFilters,
     report: Callable[[LogCases], Report],
 ) -> Report:
-    journal_timezone = ZoneInfo(log.settings["timezone"])
-    events = await load_log_events(session, log.id)
-    attributes = await load_filter_attributes(session, log.id, filters)
-    session.expunge_all()
-    await session.rollback()
+    journal_timezone, events, attributes = await load_analysis_inputs(
+        session, log, filters
+    )
     return await run_heavy_work(
         partial(_build_report, events, filters, journal_timezone, attributes, report)
     )
