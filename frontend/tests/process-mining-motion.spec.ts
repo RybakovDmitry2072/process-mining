@@ -45,6 +45,7 @@ test("the hero keeps its journals link visible in reduced motion", async ({
 test("keeps the previous graph and camera while filtering and shows the latest transition", async ({
   page,
 }) => {
+  let analysisRequests = 0
   let releaseFilter: () => void = () => {}
   const filterGate = new Promise<void>((resolve) => {
     releaseFilter = resolve
@@ -71,6 +72,7 @@ test("keeps the previous graph and camera while filtering and shows the latest t
         json: graph.nodes.map(({ label }) => label),
       })
     } else if (pathname.endsWith("/analysis")) {
+      analysisRequests += 1
       const filtered = !!route.request().postDataJSON().filters.activity
       if (filtered) await filterGate
       await route.fulfill({
@@ -164,6 +166,40 @@ test("keeps the previous graph and camera while filtering and shows the latest t
       await page.getByRole("button", { name: "Показать подсказку" }).click()
       await expect(review).toContainText("Проверка → Решение")
     })
+    await test.step("switch and remember the map direction", async () => {
+      const mapMenu = page.getByRole("button", { name: "Вид карты" })
+      async function mapIsVertical() {
+        const [start, end] = await page
+          .locator(".react-flow__node")
+          .evaluateAll((nodes) => {
+            return ["Регистрация", "Решение"].map((name) => {
+              const node = nodes.find(
+                (element) =>
+                  element.querySelector("strong")?.textContent === name,
+              )
+              if (!node) return null
+              const { x, y } = node.getBoundingClientRect()
+              return { x, y }
+            })
+          })
+        if (!start || !end) return null
+        return end.y - start.y > Math.abs(end.x - start.x)
+      }
+
+      await expect.poll(mapIsVertical).toBe(false)
+      const before = analysisRequests
+      await mapMenu.click()
+      await page.getByRole("button", { name: "Вертикально" }).click()
+      await expect.poll(mapIsVertical).toBe(true)
+      expect(analysisRequests).toBe(before)
+
+      await page.reload()
+      await expect(first).toBeVisible()
+      await expect.poll(mapIsVertical).toBe(true)
+      await mapMenu.click()
+      await page.getByRole("button", { name: "Горизонтально" }).click()
+      await expect.poll(mapIsVertical).toBe(false)
+    })
     await test.step("closing map panels preserves scenario visibility", async () => {
       const scenarios = page.getByRole("heading", {
         name: "Сценарии",
@@ -242,7 +278,7 @@ test("keeps the previous graph and camera while filtering and shows the latest t
   }
 })
 
-test("compact map selector highlights routes and shared transitions independently", async ({
+test("map preserves scenario numbers and supports independent highlighting", async ({
   page,
 }) => {
   const variants = [
@@ -276,19 +312,27 @@ test("compact map selector highlights routes and shared transitions independentl
       return route.fulfill({ status: 204, headers })
     }
     if (pathname.endsWith("/analysis")) {
+      const selectedIds: string[] | undefined = route.request().postDataJSON()
+        .filters.variant_ids
+      const members = (ids: string[]) =>
+        selectedIds
+          ? { variant_ids: ids.filter((id) => selectedIds.includes(id)) }
+          : {}
       return reply({
         summary,
         variants,
         graph: {
           nodes: graph.nodes.map((node) => ({
             ...node,
-            variant_ids:
+            ...members(
               node.id === "decision" ? ["second"] : ["first", "second"],
+            ),
           })),
           edges: graph.edges.map((edge) => ({
             ...edge,
-            variant_ids:
+            ...members(
               edge.target === "decision" ? ["second"] : ["first", "second"],
+            ),
           })),
         },
       })
@@ -322,6 +366,20 @@ test("compact map selector highlights routes and shared transitions independentl
   await page
     .getByRole("button", { name: "Показать выбранные сценарии" })
     .click()
+
+  const sharedEdge = page.getByRole("button", {
+    name: "Переход Регистрация → Проверка",
+  })
+  const scenarioNumbers = /№1 · №2/
+  await expect(sharedEdge).toContainText(scenarioNumbers)
+  await page.getByRole("button", { name: "Вид карты" }).click()
+  await page.getByRole("button", { name: "Вертикально" }).click()
+  await expect(
+    page.locator(".pm-activity .react-flow__handle-top"),
+  ).toHaveCount(graph.nodes.length)
+  await expect(sharedEdge).toContainText(scenarioNumbers)
+  await page.reload()
+  await expect(sharedEdge).toContainText(scenarioNumbers)
 
   const focus = page.getByRole("combobox", { name: "Подсветка" })
   const exclusiveEdge = page

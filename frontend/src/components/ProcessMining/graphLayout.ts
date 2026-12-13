@@ -5,6 +5,7 @@ import { type Analysis, edgeId } from "./model"
 let elk: InstanceType<typeof ELK> | undefined
 export const nodeWidth = 176
 export const nodeHeight = 56
+export type LayoutDirection = "horizontal" | "vertical"
 
 type LayoutEdge = NonNullable<ElkNode["edges"]>[number]
 
@@ -93,10 +94,13 @@ function simpleRouteLayout(
   }
 }
 
-export function graphLayoutOptions(analysis: Analysis) {
-  const { graph, variants } = analysis
-  const activities = variants?.[0]?.activities ?? []
-  const ids = new Map(graph.nodes.map(({ id, label }) => [label, id]))
+export function graphLayoutOptions(
+  analysis: Analysis | undefined,
+  direction: LayoutDirection,
+) {
+  const nodesInGraph = analysis?.graph.nodes ?? []
+  const activities = analysis?.variants?.[0]?.activities ?? []
+  const ids = new Map(nodesInGraph.map(({ id, label }) => [label, id]))
   const main: string[] = []
   const positions = new Map<string, number>()
   for (const activity of activities) {
@@ -113,8 +117,8 @@ export function graphLayoutOptions(analysis: Analysis) {
   const mainEdges = new Set(
     main.slice(1).map((id, index) => `${main[index]}:${id}`),
   )
-  const nodes = graph.nodes.map(({ id }) => id).sort()
-  const edges = graph.edges
+  const nodes = nodesInGraph.map(({ id }) => id).sort()
+  const edges = (analysis?.graph.edges ?? [])
     .map((edge) => ({
       id: edgeId(edge),
       sources: [edge.source],
@@ -123,19 +127,28 @@ export function graphLayoutOptions(analysis: Analysis) {
     .sort((a, b) => a.id.localeCompare(b.id))
 
   return {
-    queryKey: ["graph-layout", nodes, edges.map(({ id }) => id), main],
+    queryKey: [
+      "graph-layout",
+      direction,
+      nodes,
+      edges.map(({ id }) => id),
+      main,
+    ],
+    enabled: !!analysis,
     staleTime: Infinity,
     retry: false,
     queryFn: async (): Promise<ElkNode> => {
       if (!nodes.length) return { id: "process", children: [], edges: [] }
-      const aligned = simpleRouteLayout(nodes, edges, main)
-      if (aligned) return aligned
+      if (direction === "horizontal") {
+        const aligned = simpleRouteLayout(nodes, edges, main)
+        if (aligned) return aligned
+      }
       elk ??= new ELK({ workerFactory: () => new ElkWorker() })
       return elk.layout<ElkNode>({
         id: "process",
         layoutOptions: {
           "elk.algorithm": "layered",
-          "elk.direction": "RIGHT",
+          "elk.direction": direction === "vertical" ? "DOWN" : "RIGHT",
           "elk.edgeRouting": "ORTHOGONAL",
           "elk.spacing.nodeNode": "86",
           "elk.layered.spacing.nodeNodeBetweenLayers": "130",

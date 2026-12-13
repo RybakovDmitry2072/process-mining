@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { FiArrowLeft } from "react-icons/fi"
@@ -14,7 +14,7 @@ import UserMenu from "@/components/Common/UserMenu"
 import { AnalysisMenu } from "./AnalysisMenu"
 import { Cases, Timeline } from "./Cases"
 import { GeneralFilters } from "./GeneralFilters"
-import { graphLayoutOptions } from "./graphLayout"
+import { graphLayoutOptions, type LayoutDirection } from "./graphLayout"
 import {
   type Analysis,
   analysisFilterChips,
@@ -35,6 +35,28 @@ import { VariantComparison } from "./VariantComparison"
 import { VariantPanel } from "./VariantPanel"
 
 const VARIANT_PAGE_SIZE = 10
+const MAP_DIRECTIONS = [
+  { value: "horizontal", label: "Горизонтально" },
+  { value: "vertical", label: "Вертикально" },
+] as const
+
+function readAppliedScenarios(key: string): [string, number][] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]")
+    if (!Array.isArray(saved)) return []
+    return saved.filter(
+      (entry): entry is [string, number] =>
+        Array.isArray(entry) &&
+        entry.length === 2 &&
+        typeof entry[0] === "string" &&
+        entry[0].length > 0 &&
+        Number.isSafeInteger(entry[1]) &&
+        entry[1] > 0,
+    )
+  } catch {
+    return []
+  }
+}
 
 export function AnalysisScreen({
   logId,
@@ -46,7 +68,6 @@ export function AnalysisScreen({
   setStatisticsOpen: (open: boolean) => void
 }) {
   const labelId = useId()
-  const queryClient = useQueryClient()
   const [analysisView, setView] = useState<"map" | "cases">("map")
   const [statisticsVisited, setStatisticsVisited] = useState(statisticsOpen)
   const view = statisticsOpen ? "statistics" : analysisView
@@ -59,6 +80,16 @@ export function AnalysisScreen({
       return localStorage.getItem(reviewPreferenceKey) === "true"
     } catch {
       return false
+    }
+  })
+  const layoutPreferenceKey = `pm-map-direction:${logId}`
+  const [direction, setDirection] = useState<LayoutDirection>(() => {
+    try {
+      return localStorage.getItem(layoutPreferenceKey) === "vertical"
+        ? "vertical"
+        : "horizontal"
+    } catch {
+      return "horizontal"
     }
   })
   const [focusFrequent, setFocusFrequent] = useState(false)
@@ -74,10 +105,16 @@ export function AnalysisScreen({
   const [auxiliaryPanelOpen, setAuxiliaryPanelOpen] = useState(true)
   const [variantFilters, setVariantFilters] = useState<VariantFilters>({})
   const [variantPage, setVariantPage] = useState(1)
-  const [selected, setSelected] = useState<string[]>([])
+  const scenarioPreferenceKey = `pm-map-scenarios:${logId}`
+  const [savedScenarios] = useState(() =>
+    readAppliedScenarios(scenarioPreferenceKey),
+  )
+  const [applied, setApplied] = useState(() => savedScenarios.map(([id]) => id))
+  const [selected, setSelected] = useState(applied)
   const [compareIds, setCompareIds] = useState<string[]>()
-  const [applied, setApplied] = useState<string[]>([])
-  const [numbering, setNumbering] = useState<Record<string, number>>({})
+  const [numbering, setNumbering] = useState<Record<string, number>>(() =>
+    Object.fromEntries(savedScenarios),
+  )
   const [variantDetail, setVariantDetail] = useState<VariantItem>()
   const [cameraTarget, setCameraTarget] = useState<string[]>()
   const [activeEdge, setActiveEdge] = useState<string>()
@@ -114,16 +151,10 @@ export function AnalysisScreen({
       try {
         const data = (await request) as Analysis
         signal.throwIfAborted()
-        const layout = await queryClient.fetchQuery(graphLayoutOptions(data))
-        signal.throwIfAborted()
         return {
-          graph: data.graph,
-          frequent: data.variants?.[0],
-          summary: data.summary,
-          layout,
+          data,
           filters: mapFilters,
           applied: visibleRoutes,
-          variants: data.variants ?? [],
           comparing: !!compareIds,
         }
       } finally {
@@ -132,6 +163,11 @@ export function AnalysisScreen({
     },
     staleTime: Infinity,
   })
+  const layoutOptions = useMemo(
+    () => graphLayoutOptions(analysis.data?.data, direction),
+    [analysis.data, direction],
+  )
+  const layout = useQuery(layoutOptions)
   const allActivities = useQuery({
     queryKey: ["log-activities", logId],
     queryFn: async () =>
@@ -166,7 +202,7 @@ export function AnalysisScreen({
         ({ variant_id }) => previous[variant_id] === undefined,
       )
       if (!fresh.length) return previous
-      const offset = Object.keys(previous).length + 1
+      const offset = Math.max(0, ...Object.values(previous)) + 1
       return {
         ...previous,
         ...Object.fromEntries(
@@ -176,13 +212,28 @@ export function AnalysisScreen({
     })
   }, [variants.data])
 
-  const [lastFrame, setLastFrame] = useState<typeof analysis.data>()
-  useEffect(() => {
-    if (analysis.data) setLastFrame(analysis.data)
-  }, [analysis.data])
+  const currentFrame = useMemo(() => {
+    if (!analysis.data || !layout.data) return
+    const { data, ...scope } = analysis.data
+    return {
+      ...scope,
+      graph: data.graph,
+      summary: data.summary,
+      frequent: data.variants?.[0],
+      variants: data.variants ?? [],
+      layout: layout.data,
+      direction,
+    }
+  }, [analysis.data, direction, layout.data])
 
-  const frame = analysis.data ?? lastFrame
-  const updating = analysis.isFetching && !!frame
+  const [lastFrame, setLastFrame] = useState<typeof currentFrame>()
+  useEffect(() => {
+    if (currentFrame) setLastFrame(currentFrame)
+  }, [currentFrame])
+
+  const frame = currentFrame ?? lastFrame
+  const analysisError = analysis.error ?? layout.error
+  const updating = (analysis.isFetching || layout.isFetching) && !!frame
   useEffect(() => {
     if (!updating) {
       setShowUpdating(false)
@@ -206,7 +257,7 @@ export function AnalysisScreen({
   const edge = graph?.edges.find(
     (candidate) => edgeId(candidate) === activeEdge,
   )
-  const missingEdge = !!activeEdge && !!analysis.data && !edge
+  const missingEdge = !!activeEdge && !!currentFrame && !edge
   const showingDetail = !!edge || missingEdge
   const hasAuxiliaryPanel = showingDetail || rulesOpen || !!compareIds
   const panelOpen = hasAuxiliaryPanel ? auxiliaryPanelOpen : scenariosOpen
@@ -239,6 +290,17 @@ export function AnalysisScreen({
     }
   }
 
+  function updateDirection(next: LayoutDirection) {
+    if (next === direction) return
+    setDirection(next)
+    setCameraTarget(undefined)
+    try {
+      localStorage.setItem(layoutPreferenceKey, next)
+    } catch {
+      // The selected layout still applies to the open journal.
+    }
+  }
+
   function closeFilters() {
     setFiltersOpen(false)
     filterButton.current?.focus()
@@ -260,6 +322,19 @@ export function AnalysisScreen({
     setCompareIds(undefined)
     setFocusFrequent(false)
     setApplied(selected)
+    try {
+      if (selected.length) {
+        const saved = selected.map((id, index) => [
+          id,
+          numbering[id] ?? index + 1,
+        ])
+        localStorage.setItem(scenarioPreferenceKey, JSON.stringify(saved))
+      } else {
+        localStorage.removeItem(scenarioPreferenceKey)
+      }
+    } catch {
+      // The selected scenarios still apply until the journal is closed.
+    }
     setTransition(undefined)
     setCasePage(1)
   }
@@ -448,6 +523,24 @@ export function AnalysisScreen({
                 >
                   {(close) => (
                     <div className="pm-map-view-options">
+                      <fieldset className="pm-map-directions">
+                        <legend>Направление</legend>
+                        {MAP_DIRECTIONS.map(({ value, label }) => (
+                          <button
+                            key={value}
+                            type="button"
+                            className="pm-btn pm-ghost"
+                            aria-pressed={direction === value}
+                            onClick={() => {
+                              updateDirection(value)
+                              close()
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </fieldset>
+
                       <button
                         type="button"
                         className="pm-btn pm-ghost"
@@ -481,23 +574,28 @@ export function AnalysisScreen({
               }}
             />
           )}
-          {analysis.isError && (
+          {analysisError && (
             <div className={frame ? "pm-map-update-error" : "pm-map-message"}>
               <Problem
-                error={analysis.error}
+                error={analysisError}
                 fallback="Не удалось построить карту."
-                retry={() => analysis.refetch()}
+                retry={() =>
+                  analysis.isError ? analysis.refetch() : layout.refetch()
+                }
               />
             </div>
           )}
-          {analysis.isPending && !frame && (
-            <output className="pm-map-message">Строим карту…</output>
-          )}
+          {!analysisError &&
+            !frame &&
+            (analysis.isPending || layout.isPending) && (
+              <output className="pm-map-message">Строим карту…</output>
+            )}
           {frame && (
             <>
               <ProcessMap
                 graph={frame.graph}
                 layout={frame.layout}
+                direction={frame.direction}
                 comparison={comparison}
                 cameraTarget={cameraTarget}
                 mainRoute={frame.frequent?.activities}
@@ -555,7 +653,7 @@ export function AnalysisScreen({
             ) : (
               <div className="pm-side-content">
                 <output>
-                  {analysis.isError
+                  {analysisError
                     ? "Сравнение недоступно."
                     : "Сравниваем маршруты…"}
                 </output>

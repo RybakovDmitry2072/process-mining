@@ -17,7 +17,7 @@ import type { ElkEdgeSection, ElkNode } from "elkjs/lib/elk-api.js"
 import { type CSSProperties, useMemo, useState } from "react"
 import type { TransitionSlaResult } from "@/client"
 import { CanvasControls } from "./CanvasControls"
-import { nodeHeight, nodeWidth } from "./graphLayout"
+import { type LayoutDirection, nodeHeight, nodeWidth } from "./graphLayout"
 import { MapDetailSlider } from "./MapDetailSlider"
 import {
   type Analysis,
@@ -127,6 +127,7 @@ function edgeGeometry(section: ElkEdgeSection) {
 type MapNode = Node<
   {
     label: string
+    direction: LayoutDirection
     count: number
     active: boolean
     membership: ReturnType<typeof membership>
@@ -155,7 +156,11 @@ function ActivityNode({ data }: NodeProps<MapNode>) {
           : undefined
       }
     >
-      <Handle type="target" position={Position.Left} isConnectable={false} />
+      <Handle
+        type="target"
+        position={data.direction === "vertical" ? Position.Top : Position.Left}
+        isConnectable={false}
+      />
       <strong>{data.label}</strong>
       <span className="pm-badge pm-soft">{number(data.count)}</span>
       {data.membership.text && (
@@ -163,7 +168,13 @@ function ActivityNode({ data }: NodeProps<MapNode>) {
           {data.membership.text}
         </small>
       )}
-      <Handle type="source" position={Position.Right} isConnectable={false} />
+      <Handle
+        type="source"
+        position={
+          data.direction === "vertical" ? Position.Bottom : Position.Right
+        }
+        isConnectable={false}
+      />
     </div>
   )
 }
@@ -216,6 +227,7 @@ function defaultDetail(count: number, limit: number) {
 interface Props {
   graph: Analysis["graph"]
   layout: ElkNode
+  direction: LayoutDirection
   pulse: number
   comparison: AppliedVariant[]
   focusedRoute?: string[]
@@ -230,6 +242,7 @@ interface Props {
 export function ProcessMap({
   graph,
   layout,
+  direction,
   pulse,
   comparison,
   focusedRoute,
@@ -355,6 +368,7 @@ export function ProcessMap({
               height: nodeHeight,
               data: {
                 label: node.label,
+                direction,
                 count: node.event_count,
                 membership:
                   focusedRoute && route
@@ -379,6 +393,7 @@ export function ProcessMap({
     })
   }, [
     layout,
+    direction,
     visibleGraph.nodes,
     comparison,
     focused,
@@ -498,7 +513,7 @@ export function ProcessMap({
   ])
 
   return (
-    <ReactFlowProvider>
+    <ReactFlowProvider key={direction}>
       <div className="pm-map-options">
         <details className="pm-map-detail-level">
           <summary>
