@@ -1608,28 +1608,7 @@
   gap: 6px;
   padding: 5px 12px;
 }
-.pm-analysis-filter-panel[hidden] {
-  display: none;
-}
-.pm-analysis-filter-panel {
-  flex: none;
-  max-height: 42dvh;
-  overflow: auto;
-  border-top: 1px solid var(--pm-line);
-}
-.pm-analysis-filter-panel .pm-general-filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  align-items: start;
-  gap: 10px 16px;
-  border-radius: 0;
-}
-.pm-analysis-filter-panel .pm-general-filters > h2,
-.pm-analysis-filter-panel .pm-filter-actions {
-  grid-column: 1 / -1;
-}
-.pm-analysis-filter-panel .pm-filter-presets {
-  grid-column: 1 / -1;
+.pm-filter-presets {
   flex-wrap: wrap;
 }
 .pm-map-options {

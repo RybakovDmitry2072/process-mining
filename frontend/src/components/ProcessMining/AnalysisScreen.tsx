@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import { FiArrowLeft } from "react-icons/fi"
 import {
   type AnalysisFilters,
@@ -94,9 +94,7 @@ export function AnalysisScreen({
   })
   const [focusFrequent, setFocusFrequent] = useState(false)
   const [mode, setMode] = useState<"frequency" | "time">("frequency")
-  const filterPanelId = useId()
-  const filterButton = useRef<HTMLButtonElement>(null)
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [activitiesRequested, setActivitiesRequested] = useState(false)
   const [filters, setFilters] = useState<AnalysisFilters>({})
   const [statisticsActions, setStatisticsActions] =
     useState<HTMLDivElement | null>(null)
@@ -174,7 +172,7 @@ export function AnalysisScreen({
       (await LogsService.listActivities({ logId })).sort((a, b) =>
         a.localeCompare(b),
       ),
-    enabled: filtersOpen || statisticsOpen || rulesOpen,
+    enabled: activitiesRequested || statisticsOpen || rulesOpen,
     staleTime: Infinity,
   })
   const variants = useQuery({
@@ -301,11 +299,6 @@ export function AnalysisScreen({
     }
   }
 
-  function closeFilters() {
-    setFiltersOpen(false)
-    filterButton.current?.focus()
-  }
-
   function applyFilters(next: AnalysisFilters) {
     setFilters(next)
     setVariantPage(1)
@@ -400,16 +393,27 @@ export function AnalysisScreen({
         {statisticsOpen ? (
           <div className="pm-stat-header-actions" ref={setStatisticsActions} />
         ) : (
-          <button
-            type="button"
-            className="pm-btn"
-            aria-expanded={filtersOpen}
-            ref={filterButton}
-            aria-controls={filterPanelId}
-            onClick={() => setFiltersOpen(!filtersOpen)}
+          <AnalysisMenu
+            label="Фильтры"
+            panelLabel="Фильтры карты и экземпляров"
+            count={filterChips.length}
+            onOpen={() => setActivitiesRequested(true)}
           >
-            Фильтры{filterChips.length ? ` · ${filterChips.length}` : ""}
-          </button>
+            {(close) => (
+              <GeneralFilters
+                key={JSON.stringify(filters)}
+                title="Фильтры карты и экземпляров"
+                presets
+                close={close}
+                filters={filters}
+                activities={allActivities.data ?? []}
+                apply={(next) => {
+                  applyFilters(next)
+                  close()
+                }}
+              />
+            )}
+          </AnalysisMenu>
         )}
         {view === "map" && (
           <button
@@ -816,26 +820,6 @@ export function AnalysisScreen({
           openCase={setCaseId}
         />
       )}
-      <section
-        id={filterPanelId}
-        className="pm-analysis-filter-panel"
-        hidden={!filtersOpen || view === "statistics"}
-      >
-        {filtersOpen && view !== "statistics" && (
-          <GeneralFilters
-            key={JSON.stringify(filters)}
-            title="Фильтры карты и экземпляров"
-            presets
-            close={closeFilters}
-            filters={filters}
-            activities={allActivities.data ?? []}
-            apply={(next) => {
-              applyFilters(next)
-              closeFilters()
-            }}
-          />
-        )}
-      </section>
       {variantDetail && (
         <DetailDrawer
           title={`Сценарий №${numbering[variantDetail.variant_id] ?? "…"}`}

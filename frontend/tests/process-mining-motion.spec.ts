@@ -252,7 +252,15 @@ test("keeps the previous graph and camera while filtering and shows the latest t
 
     const filters = page.getByRole("button", { name: "Фильтры", exact: true })
     await filters.click()
-    const menu = page.getByRole("form", { name: "Общие фильтры" })
+    const filterDialog = page.getByRole("banner").getByRole("dialog", {
+      name: "Фильтры карты и экземпляров",
+    })
+    await expect(filterDialog).toBeVisible()
+    const menu = filterDialog.getByRole("form", { name: "Общие фильтры" })
+    await expect(
+      menu.getByRole("button", { name: "Повтор действия" }),
+    ).toBeVisible()
+    expect(await transform()).toBe(camera)
     await menu.getByLabel("Действие", { exact: true }).first().press("Escape")
     await expect(filters).toBeFocused()
     await expect(menu).toBeHidden()

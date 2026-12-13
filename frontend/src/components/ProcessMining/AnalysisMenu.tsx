@@ -16,6 +16,7 @@ export function AnalysisMenu({
   disabled,
   icon,
   footer,
+  onOpen,
   children,
 }: {
   label: string
@@ -24,6 +25,7 @@ export function AnalysisMenu({
   disabled?: boolean
   icon?: ReactNode
   footer?: ReactNode
+  onOpen?: () => void
   children: (close: () => void) => ReactNode
 }) {
   const panelId = useId()
@@ -69,6 +71,7 @@ export function AnalysisMenu({
           else {
             setVersion((previous) => previous + 1)
             setOpen(true)
+            onOpen?.()
           }
         }}
       >
