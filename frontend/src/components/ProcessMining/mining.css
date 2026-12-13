@@ -1592,6 +1592,12 @@
   flex: 1;
   min-height: 0;
 }
+.pm-map-top,
+.pm-map-options {
+  flex: none;
+  background: var(--pm-white);
+  border-bottom: 1px solid var(--pm-line);
+}
 .pm-map-top {
   position: relative;
   inset: auto;
