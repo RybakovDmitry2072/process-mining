@@ -119,6 +119,39 @@ test("keeps the previous graph and camera while filtering and shows the latest t
       name: "Переход Проверка → Решение",
     })
     await expect(first).toBeVisible()
+    await test.step("map detail applies only when the slider commits", async () => {
+      const detail = page.getByText(/^Детализация ·/)
+      await detail.click()
+      const transitions = page.getByRole("slider", { name: "Переходы" })
+      const activities = page.getByRole("slider", { name: "Действия" })
+      const initialWidth = await transitions.evaluate(
+        (slider) => slider.getBoundingClientRect().width,
+      )
+      await transitions.evaluate((element: HTMLInputElement) => {
+        element.valueAsNumber = 0
+        element.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      await expect(transitions).toHaveValue("0")
+      await expect(first).toBeVisible()
+      await transitions.dispatchEvent("change")
+      await expect(first).toHaveCount(0)
+      await transitions.press("End")
+      await expect(transitions).toHaveValue("100")
+      await expect(first).toBeVisible()
+      expect(
+        await transitions.evaluate(
+          (slider) => slider.getBoundingClientRect().width,
+        ),
+      ).toBe(initialWidth)
+
+      await activities.press("Home")
+      await expect(activities).toHaveValue("0")
+      await expect(first).toHaveCount(0)
+      await activities.press("End")
+      await expect(activities).toHaveValue("100")
+      await expect(first).toBeVisible()
+      await detail.click()
+    })
     const review = page.getByRole("region", { name: "Переход для проверки" })
     await expect(review).toContainText("Проверка → Решение")
     const viewport = page.locator(".react-flow__viewport")

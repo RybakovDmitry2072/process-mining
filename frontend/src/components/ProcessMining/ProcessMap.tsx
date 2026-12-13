@@ -18,6 +18,7 @@ import { type CSSProperties, useMemo, useState } from "react"
 import type { TransitionSlaResult } from "@/client"
 import { CanvasControls } from "./CanvasControls"
 import { nodeHeight, nodeWidth } from "./graphLayout"
+import { MapDetailSlider } from "./MapDetailSlider"
 import {
   type Analysis,
   duration,
@@ -504,30 +505,18 @@ export function ProcessMap({
             Детализация · {nodes.length}/{graph.nodes.length} действий ·{" "}
             {edges.length}/{graph.edges.length} переходов
           </summary>
-          <label>
-            Переходы · {transitionDetail}%
-            <input
-              type="range"
-              min={0}
-              max={100}
+          <div className="pm-map-detail-sliders">
+            <MapDetailSlider
+              label="Переходы"
               value={transitionDetail}
-              onChange={(event) =>
-                setTransitionDetail(event.currentTarget.valueAsNumber)
-              }
+              onCommit={setTransitionDetail}
             />
-          </label>
-          <label>
-            Действия · {activityDetail}%
-            <input
-              type="range"
-              min={1}
-              max={100}
+            <MapDetailSlider
+              label="Действия"
               value={activityDetail}
-              onChange={(event) =>
-                setActivityDetail(event.currentTarget.valueAsNumber)
-              }
+              onCommit={setActivityDetail}
             />
-          </label>
+          </div>
         </details>
         {comparison.length > 0 && (
           <label className="pm-map-focus">

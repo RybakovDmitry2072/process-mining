@@ -420,7 +420,7 @@
   font-size: 12px;
   font-weight: 550;
 }
-.pm input:not([type="checkbox"], [type="file"]),
+.pm input:not([type="checkbox"], [type="file"], [type="range"]),
 .pm select {
   display: block;
   min-width: 0;
@@ -1595,14 +1595,38 @@
   margin-top: 0;
   padding: 3px 6px;
 }
+.pm-map-detail-level {
+  min-width: 0;
+  max-width: 100%;
+}
 .pm-map-detail-level summary {
   cursor: pointer;
 }
-.pm-map-detail-level label {
-  display: inline-flex;
+.pm-map-detail-sliders {
+  display: grid;
+  gap: 4px;
+  width: 288px;
+  max-width: 100%;
+  padding-top: 6px;
+}
+.pm-map-detail-slider {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 4ch;
   align-items: center;
   gap: 8px;
-  margin-right: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.pm-map-detail-slider span:last-child {
+  text-align: right;
+}
+.pm .pm-map-detail-slider input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--pm-primary);
+  cursor: pointer;
 }
 .pm-map-minimap {
   margin-bottom: 56px;
