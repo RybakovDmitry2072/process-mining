@@ -115,10 +115,15 @@ async function setup(page: Page, withExplorer = false) {
                   interval: widget.params?.interval ?? "week",
                   points: query.filters?.date_from
                     ? []
-                    : [
-                        { period_start: "2026-12-07", case_count: 7 },
-                        { period_start: "2026-12-14", case_count: 4 },
-                      ],
+                    : widget.params?.interval === "day"
+                      ? Array.from({ length: 28 }, (_, index) => ({
+                          period_start: `2026-12-${String(index + 1).padStart(2, "0")}`,
+                          case_count: index + 1,
+                        }))
+                      : [
+                          { period_start: "2026-12-07", case_count: 7 },
+                          { period_start: "2026-12-14", case_count: 4 },
+                        ],
                 }
               : widget.type === "explore"
                 ? {
@@ -348,6 +353,61 @@ test("saves chart positions and recalculates only changed data", async ({
   expect(api.queries[4].filters?.date_from).toBe("2026-12-11")
 })
 
+test("перестраивает отметки оси при изменении размера карточки", async ({
+  page,
+}) => {
+  const api = await setup(page)
+  api.setSaved({
+    revision: 1,
+    widgets: [
+      {
+        id: logId,
+        type: "case_starts",
+        params: { interval: "day" },
+        display: "bar",
+        layout: { x: 80, y: 80, width: 240, height: 220 },
+      },
+    ],
+  })
+  await page.goto(`/logs/${logId}?view=statistics`)
+  const card = page.getByRole("article", { name: "Динамика запусков" })
+  await expect(card.getByText("Период запуска")).toBeVisible()
+  await expect(card.getByText("Число запущенных экземпляров")).toBeVisible()
+  const ticks = card.locator(".pm-stat-category-tick")
+  const bars = card.locator(".pm-stat-series-bars")
+  await expect(bars).toHaveAttribute("d", /^(?:M[^M]*){28}$/)
+  await expect.poll(() => ticks.count()).toBeGreaterThan(1)
+  const narrowCount = await ticks.count()
+  expect(narrowCount).toBeLessThan(28)
+
+  await card.locator(".pm-stat-drag").click()
+  const corner = await card
+    .locator(".pm-stat-resize-handle.bottom.right")
+    .boundingBox()
+  if (!corner) throw new Error("Missing resize handle")
+  await page.mouse.move(
+    corner.x + corner.width / 2,
+    corner.y + corner.height / 2,
+  )
+  await page.mouse.down()
+  await page.mouse.move(corner.x + 340, corner.y + corner.height / 2, {
+    steps: 10,
+  })
+  await page.mouse.up()
+
+  await expect.poll(() => ticks.count()).toBeGreaterThan(narrowCount)
+  await expect(bars).toHaveAttribute("d", /^(?:M[^M]*){28}$/)
+  expect(
+    await ticks.evaluateAll((labels) => {
+      const bounds = labels.map((label) => label.getBoundingClientRect())
+      return bounds.every(
+        (rect, index) => index === 0 || bounds[index - 1].right <= rect.left,
+      )
+    }),
+  ).toBe(true)
+  expect(api.queries).toHaveLength(1)
+})
+
 test("keeps the draft on revision conflict and reloads the saved version on request", async ({
   page,
 }) => {
@@ -392,6 +452,9 @@ test("builds a chart by selecting the event field and a ten-second step", async 
   await expect(
     page.getByRole("img", { name: /Линейная диаграмма/ }),
   ).toBeVisible()
+  const card = page.getByRole("article", { name: "Оплаты по времени" })
+  await expect(card.getByText("Время события")).toBeVisible()
+  await expect(card.getByText("Число событий")).toBeVisible()
   expect(api.queries[0].widgets[0]).toMatchObject({
     type: "explore",
     params: {

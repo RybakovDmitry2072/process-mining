@@ -9,7 +9,7 @@ import {
 } from "@xyflow/react"
 import { createContext, useContext, useEffect, useState } from "react"
 import { FiList, FiSettings } from "react-icons/fi"
-import type { Layout } from "@/client"
+import type { ExploreField, Layout } from "@/client"
 import { useColorMode } from "@/components/ui/color-mode"
 import { CanvasControls } from "../CanvasControls"
 import { CanvasGrid } from "../CanvasGrid"
@@ -24,6 +24,7 @@ export type LayoutChange = { id: string; layout: Partial<Layout> }
 
 type CanvasOptions = {
   results?: Record<string, WidgetResult>
+  fields?: ExploreField[]
   staleIds: ReadonlySet<string>
   calculationFailed: boolean
   disabled: boolean
@@ -84,6 +85,7 @@ function StatisticNode({ data: { widget }, selected }: NodeProps<CardNode>) {
           <StatisticsChart
             widget={widget}
             result={result}
+            fields={options.fields}
             drill={stale ? undefined : (key) => options.details(widget.id, key)}
           />
         ) : options.calculationFailed ? (

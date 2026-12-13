@@ -405,6 +405,7 @@ function BoardEditor({
           key={editor.layoutVersion}
           widgets={widgets}
           results={results.visible}
+          fields={explore?.fields}
           staleIds={results.staleIds}
           calculationFailed={results.isError}
           viewport={viewport}

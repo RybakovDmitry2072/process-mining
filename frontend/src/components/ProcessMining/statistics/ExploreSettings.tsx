@@ -7,6 +7,7 @@ import type {
   ExploreGroup,
   ExploreParams,
 } from "@/client"
+import { exploreOperations } from "./catalog"
 
 export const displayLabels = {
   number: "Показатель",
@@ -21,15 +22,6 @@ const sources = {
   cases: "Экземпляры",
   events: "События",
   transitions: "Переходы",
-}
-const operations = {
-  count: "Число наблюдений",
-  distinct_cases: "Число уникальных экземпляров",
-  sum: "Сумма",
-  mean: "Среднее",
-  median: "Медиана",
-  p90: "90-й перцентиль (P90)",
-  case_rate: "Доля экземпляров по условию",
 }
 const groups = {
   none: "Без группировки",
@@ -440,7 +432,10 @@ export function ExploreSettings({
           title="Показатель"
           value={operation}
           options={
-            Object.entries(operations) as [keyof typeof operations, string][]
+            Object.entries(exploreOperations) as [
+              keyof typeof exploreOperations,
+              string,
+            ][]
           }
           onChange={(operation) =>
             patch({

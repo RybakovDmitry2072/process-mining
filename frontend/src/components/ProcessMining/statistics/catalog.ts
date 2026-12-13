@@ -20,6 +20,16 @@ export const metricLabels = {
   median_duration: "Медианная длительность",
 }
 
+export const exploreOperations = {
+  count: "Число наблюдений",
+  distinct_cases: "Число уникальных экземпляров",
+  sum: "Сумма",
+  mean: "Среднее",
+  median: "Медиана",
+  p90: "90-й перцентиль (P90)",
+  case_rate: "Доля экземпляров по условию",
+}
+
 export const intervalLabels = {
   day: "По дням",
   week: "По неделям",

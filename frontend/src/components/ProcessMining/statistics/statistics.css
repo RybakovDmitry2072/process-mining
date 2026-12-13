@@ -182,27 +182,54 @@
 }
 .pm-stat-chart {
   position: relative;
+  display: flex;
+  flex-direction: column;
   margin: 0;
   width: 100%;
   min-width: 0;
   min-height: 0;
 }
+.pm-stat-cartesian {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 16px;
+  column-gap: 4px;
+}
 .pm-stat-plot {
   display: block;
   width: 100%;
+  min-height: 0;
   height: 100%;
+}
+.pm-stat-axis-title {
+  flex: none;
+  color: var(--pm-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pm-stat-axis-value {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  text-align: center;
+}
+.pm-stat-axis-category {
+  grid-column: 2;
+  text-align: center;
 }
 .pm-stat-plot line {
   stroke: var(--pm-line);
 }
 .pm-stat-plot text {
   fill: var(--pm-muted);
-  font-size: 14px;
 }
 .pm-stat-series-line {
   color: var(--pm-primary);
 }
-.pm-stat-series-line polyline {
+.pm-stat-series-line path {
   stroke: currentColor;
   stroke-width: 3px;
   stroke-linecap: round;
@@ -221,6 +248,8 @@
 .pm-stat-tooltip {
   position: absolute;
   inset: 0 0 auto auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   background: var(--pm-navy);
   color: white;
   border-radius: 6px;
@@ -229,6 +258,8 @@
   font-size: 12px;
 }
 .pm-stat-ranking {
+  flex: 1;
+  min-height: 0;
   width: 100%;
   margin: 0;
   padding: 0 4px;
