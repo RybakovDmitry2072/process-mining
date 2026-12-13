@@ -9,7 +9,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from app.api.schemas.imports_drafts import CellValue
-from app.api.schemas.logs import AnalysisFilters, VariantItem
+from app.api.schemas.logs import AnalysisFilters, PrecedenceRule, VariantItem
 from app.models import Event
 
 
@@ -46,6 +46,15 @@ class AnalysisStats:
     variant_durations: dict[tuple[str, ...], list[float]] = field(default_factory=dict)
 
 
+def violates_precedence(activities: Sequence[str], rule: PrecedenceRule) -> bool:
+    for activity in activities:
+        if activity == rule.required_activity:
+            return False
+        if activity == rule.dependent_activity:
+            return True
+    return False
+
+
 def build_case_checks(
     filters: AnalysisFilters,
     journal_timezone: ZoneInfo,
@@ -75,6 +84,10 @@ def build_case_checks(
             return any(pair == expected for pair in pairs)
 
         checks.append(has_transition)
+
+    precedence = filters.precedence_violation
+    if precedence is not None:
+        checks.append(lambda trace: violates_precedence(trace.activities, precedence))
 
     date_from = filters.date_from
     date_to = filters.date_to

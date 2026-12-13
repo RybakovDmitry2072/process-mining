@@ -1847,3 +1847,83 @@ def test_exploration_distinguishes_the_repeated_hour_in_the_journal_timezone(api
         ("2026-10-25T02:00:00+01:00", 1),
     ]
     assert rows[0]["key"] != rows[1]["key"]
+
+
+@pytest.fixture
+def rule_log_url(api, auth):
+    client, _ = api
+    headers, _ = auth
+    content = (
+        b"case_id,activity,occurred_at\n"
+        b"001,A,2026-12-10T09:00:00Z\n"
+        b"001,B,2026-12-10T09:10:00Z\n"
+        b"002,B,2026-12-10T10:00:00Z\n"
+        b"002,B,2026-12-10T10:01:00Z\n"
+        b"002,A,2026-12-10T10:02:00Z\n"
+        b"002,B,2026-12-10T10:22:00Z\n"
+        b"002,A,2026-12-10T10:23:00Z\n"
+        b"002,B,2026-12-10T10:53:00Z\n"
+        b"003,B,2026-12-10T11:00:00Z\n"
+        b"004,C,2026-12-10T12:00:00Z\n"
+        b"004,A,2026-12-10T12:10:00Z\n"
+    )
+    draft = upload_csv(client, headers, content)
+    saved = client.post(f"{draft}/commit", headers=headers, json=BASIC_REQUEST)
+    assert saved.status_code == 201, saved.text
+    return f"{API}/logs/{saved.json()['log_id']}"
+
+
+def test_transition_sla_counts_occurrences_and_unique_cases(api, auth, rule_log_url):
+    client, _ = api
+    headers, _ = auth
+    edge = {"from_activity": "A", "to_activity": "B"}
+    report = client.post(
+        f"{rule_log_url}/transition-sla",
+        headers=headers,
+        json={"rules": [{**edge, "threshold_seconds": 600}]},
+    )
+    assert report.status_code == 200, report.text
+    assert report.json() == [
+        {
+            **edge,
+            "threshold_seconds": 600,
+            "occurrence_count": 3,
+            "breach_count": 2,
+            "breached_case_count": 1,
+        }
+    ]
+    cases = client.post(
+        f"{rule_log_url}/cases/search",
+        headers=headers,
+        json={"filters": {"transition": {**edge, "exceeds_seconds": 600}}},
+    )
+    assert cases.status_code == 200, cases.text
+    assert [case["case_id"] for case in cases.json()["items"]] == ["002"]
+
+
+def test_precedence_reports_and_searches_violations_in_same_slice(
+    api, auth, rule_log_url
+):
+    client, _ = api
+    headers, _ = auth
+    rule = {"required_activity": "A", "dependent_activity": "B"}
+    report = client.post(
+        f"{rule_log_url}/precedence", headers=headers, json={"rule": rule}
+    )
+    assert report.status_code == 200, report.text
+    assert report.json() == {"evaluated_case_count": 3, "violated_case_count": 2}
+    cases = client.post(
+        f"{rule_log_url}/cases/search",
+        headers=headers,
+        json={"filters": {"precedence_violation": rule}},
+    )
+    assert cases.status_code == 200, cases.text
+    assert [case["case_id"] for case in cases.json()["items"]] == ["002", "003"]
+
+    empty_scope = client.post(
+        f"{rule_log_url}/precedence",
+        headers=headers,
+        json={"rule": rule, "filters": {"activity": "C"}},
+    )
+    assert empty_scope.status_code == 200, empty_scope.text
+    assert empty_scope.json() == {"evaluated_case_count": 0, "violated_case_count": 0}

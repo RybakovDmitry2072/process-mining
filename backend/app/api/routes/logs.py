@@ -13,6 +13,8 @@ from app.api.schemas.logs import (
     CaseSearchResponse,
     CaseTimelineResponse,
     LogListResponse,
+    PrecedenceRequest,
+    PrecedenceResult,
     TransitionSlaRequest,
     TransitionSlaResult,
     VariantSearchRequest,
@@ -25,7 +27,11 @@ from app.services.event_logs import (
     search_event_log_variants,
 )
 from app.services.process_cases import load_case_timeline, search_log_cases
-from app.services.process_rules import analyze_log_rules, summarize_transition_sla
+from app.services.process_rules import (
+    analyze_log_rules,
+    summarize_precedence,
+    summarize_transition_sla,
+)
 
 router = APIRouter(prefix="/logs", tags=["logs"], route_class=LogsRoute)
 
@@ -70,6 +76,22 @@ async def evaluate_transition_sla(
 
     return await analyze_log_rules(
         session, log, body.filters, partial(summarize_transition_sla, body.rules)
+    )
+
+
+@router.post("/{log_id}/precedence", response_model=PrecedenceResult)
+async def evaluate_precedence(
+    log_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+    body: PrecedenceRequest,
+) -> PrecedenceResult | JSONResponse:
+    log = await get_owned_log(session, log_id, current_user.id)
+    if log is None:
+        return not_found("Журнал не найден.")
+
+    return await analyze_log_rules(
+        session, log, body.filters, partial(summarize_precedence, body.rule)
     )
 
 

@@ -34,6 +34,19 @@ class ActivityRepetitionFilter(BaseModel):
     min_count: int = Field(ge=1)
 
 
+class PrecedenceRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    required_activity: NonBlankString
+    dependent_activity: NonBlankString
+
+    @model_validator(mode="after")
+    def validate_distinct_activities(self) -> "PrecedenceRule":
+        if self.required_activity == self.dependent_activity:
+            raise ValueError("Для правила нужны два разных действия.")
+        return self
+
+
 class AnalysisFilters(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -43,6 +56,7 @@ class AnalysisFilters(BaseModel):
     variant_id: NonBlankString | None = None
     variant_ids: list[NonBlankString] | None = None
     transition: TransitionFilter | None = None
+    precedence_violation: PrecedenceRule | None = None
     case_attribute: CaseAttributeFilter | None = None
     activity_repetition: ActivityRepetitionFilter | None = None
     min_duration_seconds: DurationSeconds | None = None
@@ -95,6 +109,15 @@ class TransitionSlaResult(TransitionSlaRule):
     occurrence_count: int
     breach_count: int
     breached_case_count: int
+
+
+class PrecedenceRequest(FilteredLogRequest):
+    rule: PrecedenceRule
+
+
+class PrecedenceResult(BaseModel):
+    evaluated_case_count: int
+    violated_case_count: int
 
 
 class VariantFilters(BaseModel):

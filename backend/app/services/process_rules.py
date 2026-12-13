@@ -6,7 +6,13 @@ from zoneinfo import ZoneInfo
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.api.schemas.logs import AnalysisFilters, TransitionSlaResult, TransitionSlaRule
+from app.api.schemas.logs import (
+    AnalysisFilters,
+    PrecedenceResult,
+    PrecedenceRule,
+    TransitionSlaResult,
+    TransitionSlaRule,
+)
 from app.core.workers import run_heavy_work
 from app.models import Event, EventLog
 from app.services.event_logs import load_filter_attributes, load_log_events
@@ -16,6 +22,7 @@ from app.services.process_analysis import (
     Transition,
     iter_filtered_cases,
     iter_transition_intervals,
+    violates_precedence,
 )
 
 Report = TypeVar("Report")
@@ -87,3 +94,15 @@ def summarize_transition_sla(
         )
         for (source, target), threshold in thresholds.items()
     ]
+
+
+def summarize_precedence(rule: PrecedenceRule, cases: LogCases) -> PrecedenceResult:
+    evaluated = violated = 0
+    for trace, _ in cases:
+        if rule.dependent_activity not in trace.activities:
+            continue
+        evaluated += 1
+        violated += int(violates_precedence(trace.activities, rule))
+    return PrecedenceResult(
+        evaluated_case_count=evaluated, violated_case_count=violated
+    )
