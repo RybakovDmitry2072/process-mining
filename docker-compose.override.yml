@@ -81,10 +81,10 @@ services:
     volumes:
       - ./backend/htmlcov:/app/htmlcov
     environment:
-      SMTP_HOST: "mailcatcher"
-      SMTP_PORT: "1025"
-      SMTP_TLS: "false"
-      EMAILS_FROM_EMAIL: "noreply@example.com"
+      MAIL__SMTP_HOST: "mailcatcher"
+      MAIL__SMTP_PORT: "1025"
+      MAIL__SMTP_TLS: "false"
+      MAIL__EMAILS_FROM_EMAIL: "noreply@example.com"
 
   mailcatcher:
     image: schickling/mailcatcher

@@ -27,58 +27,58 @@ router = APIRouter(prefix="/logs", tags=["logs"], route_class=LogsRoute)
 
 
 @router.get("", response_model=LogListResponse)
-def list_logs(
+async def list_logs(
     session: SessionDep,
     current_user: CurrentUser,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> LogListResponse:
-    return list_owned_logs(session, current_user.id, page, page_size)
+    return await list_owned_logs(session, current_user.id, page, page_size)
 
 
 @router.post("/{log_id}/analysis", response_model=None)
-def analyze_log(
+async def analyze_log(
     log_id: UUID,
     session: SessionDep,
     current_user: CurrentUser,
     body: AnalysisRequest | None = None,
 ) -> dict | JSONResponse:
-    log = get_owned_log(session, log_id, current_user.id)
+    log = await get_owned_log(session, log_id, current_user.id)
     if log is None:
         return not_found("Журнал не найден.")
 
     request = body or AnalysisRequest()
-    return analyze_event_log(
+    return await analyze_event_log(
         session, log, request.filters, include_variants=request.include_variants
     )
 
 
 @router.post("/{log_id}/variants/search", response_model=VariantSearchResponse)
-def search_variants(
+async def search_variants(
     log_id: UUID,
     session: SessionDep,
     current_user: CurrentUser,
     body: VariantSearchRequest | None = None,
 ) -> VariantSearchResponse | JSONResponse:
-    log = get_owned_log(session, log_id, current_user.id)
+    log = await get_owned_log(session, log_id, current_user.id)
     if log is None:
         return not_found("Журнал не найден.")
 
-    return search_event_log_variants(session, log, body or VariantSearchRequest())
+    return await search_event_log_variants(session, log, body or VariantSearchRequest())
 
 
 @router.post("/{log_id}/cases/search", response_model=CaseSearchResponse)
-def search_cases(
+async def search_cases(
     log_id: UUID,
     session: SessionDep,
     current_user: CurrentUser,
     body: CaseSearchRequest | None = None,
 ) -> CaseSearchResponse | JSONResponse:
-    log = get_owned_log(session, log_id, current_user.id)
+    log = await get_owned_log(session, log_id, current_user.id)
     if log is None:
         return not_found("Журнал не найден.")
 
-    return search_log_cases(session, log, body or CaseSearchRequest())
+    return await search_log_cases(session, log, body or CaseSearchRequest())
 
 
 @router.get(
@@ -86,17 +86,17 @@ def search_cases(
     response_model=CaseTimelineResponse,
     response_model_exclude_none=True,
 )
-def get_case_timeline(
+async def get_case_timeline(
     log_id: UUID,
     case_id: Annotated[str, Query(pattern=r"\S")],
     session: SessionDep,
     current_user: CurrentUser,
 ) -> CaseTimelineResponse | JSONResponse:
-    log = get_owned_log(session, log_id, current_user.id)
+    log = await get_owned_log(session, log_id, current_user.id)
     if log is None:
         return not_found("Журнал не найден.")
 
-    timeline = load_case_timeline(session, log.id, case_id)
+    timeline = await load_case_timeline(session, log.id, case_id)
     if timeline is None:
         return not_found("Экземпляр процесса не найден.")
 

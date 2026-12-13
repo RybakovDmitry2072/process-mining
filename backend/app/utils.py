@@ -65,17 +65,17 @@ def send_email(
     message = emails.Message(
         subject=subject,
         html=html_content,
-        mail_from=(settings.EMAILS_FROM_NAME, settings.EMAILS_FROM_EMAIL),
+        mail_from=(settings.mail.emails_from_name, settings.mail.emails_from_email),
     )
-    smtp_options = {"host": settings.SMTP_HOST, "port": settings.SMTP_PORT}
-    if settings.SMTP_TLS:
+    smtp_options = {"host": settings.mail.smtp_host, "port": settings.mail.smtp_port}
+    if settings.mail.smtp_tls:
         smtp_options["tls"] = True
-    elif settings.SMTP_SSL:
+    elif settings.mail.smtp_ssl:
         smtp_options["ssl"] = True
-    if settings.SMTP_USER:
-        smtp_options["user"] = settings.SMTP_USER
-    if settings.SMTP_PASSWORD:
-        smtp_options["password"] = settings.SMTP_PASSWORD
+    if settings.mail.smtp_user:
+        smtp_options["user"] = settings.mail.smtp_user
+    if settings.mail.smtp_password:
+        smtp_options["password"] = settings.mail.smtp_password
     response = message.send(to=email_to, smtp=smtp_options)
     logger.info(f"send email result: {response}")
 
@@ -100,7 +100,7 @@ def generate_reset_password_email(email_to: str, email: str, token: str) -> Emai
             "project_name": settings.PROJECT_NAME,
             "username": email,
             "email": email_to,
-            "valid_hours": settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS,
+            "valid_hours": settings.mail.email_reset_token_expire_hours,
             "link": link,
         },
     )
@@ -126,7 +126,7 @@ def generate_new_account_email(
 
 
 def generate_password_reset_token(email: str) -> str:
-    delta = timedelta(hours=settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS)
+    delta = timedelta(hours=settings.mail.email_reset_token_expire_hours)
     now = datetime.now(timezone.utc)
     expires = now + delta
     exp = expires.timestamp()

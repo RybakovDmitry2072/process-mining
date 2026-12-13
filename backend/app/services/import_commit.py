@@ -1,16 +1,20 @@
 from collections.abc import Mapping
 from datetime import datetime
+from functools import partial
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.schemas.imports_drafts import (
     CellValue,
     ImportCommitRequest,
+    ImportFormat,
     PreviewError,
 )
+from app.core.workers import run_heavy_work
 from app.models import Case, Event, EventLog, ImportDraft
 from app.services.import_preview import ROLE_TYPES, InvalidPreview, parse_import
 
@@ -29,8 +33,10 @@ class ImportAlreadyCommitted(InvalidPreview):
         super().__init__("import_already_committed", "Этот черновик уже импортирован.")
 
 
-def existing_log(session: Session, import_id: UUID) -> EventLog | None:
-    return session.exec(select(EventLog).where(EventLog.import_id == import_id)).first()
+async def existing_log(session: AsyncSession, import_id: UUID) -> EventLog | None:
+    return (
+        await session.exec(select(EventLog).where(EventLog.import_id == import_id))
+    ).first()
 
 
 def effective_settings(request: ImportCommitRequest) -> dict[str, Any]:
@@ -57,21 +63,13 @@ def repeat_commit(log: EventLog, settings: Mapping[str, Any]) -> tuple[EventLog,
     return log, False
 
 
-def commit_import_draft(
-    session: Session, draft: ImportDraft, request: ImportCommitRequest
-) -> tuple[EventLog, bool]:
-    import_id = draft.id
-    file_format = draft.format
-    options = effective_settings(request)
-    committed = existing_log(session, import_id)
-    if committed is not None:
-        if committed.settings == options and request.column_types:
-            parse_import(draft.content, file_format, request, preview=True)
-        return repeat_commit(committed, options)
-
-    content = draft.content
-    # Release the read transaction before parsing or trying to insert this log.
-    session.rollback()
+def prepare_import(
+    import_id: UUID,
+    content: bytes,
+    file_format: ImportFormat,
+    request: ImportCommitRequest,
+    options: dict[str, Any],
+) -> tuple[EventLog, list[Case], list[Event]]:
     parsed = parse_import(content, file_format, request, preview=False)
     attribute_indices = {
         parsed.columns[index].name: index for index in request.mapping.case_attributes
@@ -141,17 +139,43 @@ def commit_import_draft(
         for row in parsed.rows
         if row.event is not None
     ]
+    return log, list(cases.values()), events
+
+
+async def commit_import_draft(
+    session: AsyncSession, draft: ImportDraft, request: ImportCommitRequest
+) -> tuple[EventLog, bool]:
+    import_id = draft.id
+    file_format = draft.format
+    options = effective_settings(request)
+    committed = await existing_log(session, import_id)
+    if committed is not None:
+        if committed.settings == options and request.column_types:
+            content = draft.content
+            session.expunge(committed)
+            await session.rollback()
+            await run_heavy_work(
+                partial(parse_import, content, file_format, request, preview=True)
+            )
+        return repeat_commit(committed, options)
+
+    content = draft.content
+    # Release the read transaction before parsing or trying to insert this log.
+    await session.rollback()
+    log, cases, events = await run_heavy_work(
+        partial(prepare_import, import_id, content, file_format, request, options)
+    )
 
     try:
         session.add(log)
-        session.flush()
-        session.add_all(cases.values())
-        session.flush()
+        await session.flush()
+        session.add_all(cases)
+        await session.flush()
         session.add_all(events)
-        session.commit()
+        await session.commit()
     except IntegrityError:
-        session.rollback()
-        committed = existing_log(session, import_id)
+        await session.rollback()
+        committed = await existing_log(session, import_id)
         if committed is None:
             raise
         return repeat_commit(committed, options)

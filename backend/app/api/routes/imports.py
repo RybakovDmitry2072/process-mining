@@ -15,6 +15,7 @@ from app.api.schemas.imports_drafts import (
     ImportUploadResponse,
     InvalidEventRowsResponse,
 )
+from app.core.config import settings
 from app.services.import_commit import (
     ImportAlreadyCommitted,
     InvalidEventRows,
@@ -23,6 +24,7 @@ from app.services.import_commit import (
 from app.services.import_drafts import (
     ImportUploadFailed,
     create_import_draft,
+    detect_import_format,
     get_owned_draft,
     preview_import_draft,
 )
@@ -41,18 +43,18 @@ router = APIRouter(prefix="/imports", tags=["imports"], route_class=ImportRoute)
         422: {"model": ImportUploadError},
     },
 )
-def preview_import(
+async def preview_import(
     import_id: UUID,
     body: ImportPreviewRequest,
     session: SessionDep,
     current_user: CurrentUser,
 ) -> ImportPreviewResponse | JSONResponse:
-    draft = get_owned_draft(session, import_id, current_user.id)
+    draft = await get_owned_draft(session, import_id, current_user.id)
     if draft is None:
         return not_found("Черновик импорта не найден.")
 
     try:
-        return preview_import_draft(session, draft, body)
+        return await preview_import_draft(session, draft, body)
     except InvalidPreview as error:
         return JSONResponse(
             status_code=409 if isinstance(error, ImportAlreadyCommitted) else 422,
@@ -71,19 +73,19 @@ def preview_import(
         422: {"model": InvalidEventRowsResponse | ImportUploadError},
     },
 )
-def commit_import(
+async def commit_import(
     import_id: UUID,
     body: ImportCommitRequest,
     session: SessionDep,
     current_user: CurrentUser,
     response: Response,
 ) -> ImportCommitResponse | JSONResponse:
-    draft = get_owned_draft(session, import_id, current_user.id)
+    draft = await get_owned_draft(session, import_id, current_user.id)
     if draft is None:
         return not_found("Черновик импорта не найден.")
 
     try:
-        log, created = commit_import_draft(session, draft, body)
+        log, created = await commit_import_draft(session, draft, body)
     except InvalidEventRows as error:
         detail = InvalidEventRowsResponse(
             code=error.code,
@@ -119,14 +121,17 @@ def commit_import(
         422: {"model": ImportUploadError},
     },
 )
-def upload_import(
+async def upload_import(
     session: SessionDep,
     current_user: CurrentUser,
     file: Annotated[UploadFile, File()],
 ) -> ImportUploadResponse | JSONResponse:
     try:
-        return create_import_draft(
-            session, current_user.id, file.filename or "", file.file
+        file_name = file.filename or ""
+        file_format = detect_import_format(file_name)
+        content = await file.read(settings.MAX_FILE_SIZE + 1)
+        return await create_import_draft(
+            session, current_user.id, file_name, file_format, content
         )
     except ImportUploadFailed as error:
         status_code = {"file_too_large": 413, "unsupported_file_format": 415}.get(

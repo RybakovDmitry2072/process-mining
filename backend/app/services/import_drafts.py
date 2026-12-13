@@ -1,7 +1,8 @@
-from typing import BinaryIO
+from functools import partial
 from uuid import UUID
 
-from sqlmodel import Session, select
+from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.schemas.imports_drafts import (
     ImportFormat,
@@ -10,6 +11,7 @@ from app.api.schemas.imports_drafts import (
     ImportUploadResponse,
 )
 from app.core.config import settings
+from app.core.workers import run_heavy_work
 from app.models import ImportDraft
 from app.services.import_commit import ImportAlreadyCommitted, existing_log
 from app.services.import_preview import parse_import
@@ -22,23 +24,29 @@ class ImportUploadFailed(ValueError):
         self.code = code
 
 
-def get_owned_draft(
-    session: Session, import_id: UUID, owner_id: UUID
+async def get_owned_draft(
+    session: AsyncSession, import_id: UUID, owner_id: UUID
 ) -> ImportDraft | None:
-    return session.exec(
-        select(ImportDraft).where(
-            ImportDraft.id == import_id,
-            ImportDraft.owner_id == owner_id,
+    return (
+        await session.exec(
+            select(ImportDraft).where(
+                ImportDraft.id == import_id,
+                ImportDraft.owner_id == owner_id,
+            )
         )
     ).first()
 
 
-def preview_import_draft(
-    session: Session, draft: ImportDraft, request: ImportPreviewRequest
+async def preview_import_draft(
+    session: AsyncSession, draft: ImportDraft, request: ImportPreviewRequest
 ) -> ImportPreviewResponse:
-    if existing_log(session, draft.id) is not None:
+    if await existing_log(session, draft.id) is not None:
         raise ImportAlreadyCommitted
-    return parse_import(draft.content, draft.format, request, preview=True)
+    content, file_format = draft.content, draft.format
+    await session.rollback()
+    return await run_heavy_work(
+        partial(parse_import, content, file_format, request, preview=True)
+    )
 
 
 def detect_import_format(file_name: str) -> ImportFormat:
@@ -50,18 +58,25 @@ def detect_import_format(file_name: str) -> ImportFormat:
     raise ImportUploadFailed("unsupported_file_format", "Загрузи файл CSV или XLSX.")
 
 
-def create_import_draft(
-    session: Session, owner_id: UUID, file_name: str, stream: BinaryIO
+async def create_import_draft(
+    session: AsyncSession,
+    owner_id: UUID,
+    file_name: str,
+    file_format: ImportFormat,
+    content: bytes,
 ) -> ImportUploadResponse:
-    file_format = detect_import_format(file_name)
-    content = stream.read(settings.MAX_FILE_SIZE + 1)
     if len(content) > settings.MAX_FILE_SIZE:
         raise ImportUploadFailed("file_too_large", "Размер файла превышает 10 МБ.")
     if not content.strip():
         raise ImportUploadFailed("invalid_file", "Файл пуст.")
 
+    await session.rollback()
     try:
-        sheet_names = xlsx_sheet_names(content) if file_format == "xlsx" else []
+        sheet_names = (
+            await run_heavy_work(partial(xlsx_sheet_names, content))
+            if file_format == "xlsx"
+            else []
+        )
     except XlsxReadError as error:
         raise ImportUploadFailed("invalid_file", str(error)) from error
 
@@ -70,7 +85,7 @@ def create_import_draft(
     )
     import_id = draft.id
     session.add(draft)
-    session.commit()
+    await session.commit()
     return ImportUploadResponse(
         import_id=import_id,
         file_name=file_name,

@@ -8,18 +8,22 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from threading import Barrier
+from threading import Event as ThreadEvent
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.deps import get_db
 from app.core.config import settings
+from app.core.db import create_database_engine
 from app.main import app
 from app.models import Case, Event, EventLog, ImportDraft
-from app.services import import_commit
+from app.services import event_logs, import_commit
+from app.tests.conftest import isolated_database_url
 
 API = settings.API_V1_STR
 CSV = ("case_id,activity,occurred_at\n001,Создана,2026-12-11T10:00:00Z\n").encode()
@@ -53,22 +57,24 @@ BASIC_REQUEST = {
 
 @pytest.fixture
 def api(tmp_path, monkeypatch):
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'api.sqlite3'}",
-        connect_args={"check_same_thread": False},
-    )
-    SQLModel.metadata.create_all(engine)
+    with isolated_database_url(f"sqlite:///{tmp_path / 'api.sqlite3'}") as url:
+        engine = create_engine(url)
+        async_engine = create_database_engine(url)
 
-    def test_db():
-        with Session(engine) as session:
-            yield session
+        async def test_db():
+            async with AsyncSession(async_engine, expire_on_commit=False) as session:
+                yield session
 
-    monkeypatch.setitem(app.dependency_overrides, get_db, test_db)
-    try:
-        with TestClient(app) as client:
-            yield client, engine
-    finally:
-        engine.dispose()
+        monkeypatch.setitem(app.dependency_overrides, get_db, test_db)
+        try:
+            SQLModel.metadata.create_all(engine)
+            with TestClient(app) as client:
+                try:
+                    yield client, engine
+                finally:
+                    client.portal.call(async_engine.dispose)
+        finally:
+            engine.dispose()
 
 
 @pytest.fixture
@@ -1251,3 +1257,46 @@ def test_concurrent_confirmations_create_one_log(api, auth, monkeypatch):
     with Session(engine) as session:
         assert len(session.exec(select(EventLog)).all()) == 1
         assert len(session.exec(select(Event)).all()) == 1
+
+
+@pytest.mark.parametrize("operation", ["commit", "analysis"])
+def test_list_logs_responds_while_heavy_work_is_running(
+    api, auth, monkeypatch, operation
+):
+    client, _ = api
+    headers, _ = auth
+    path = upload_csv(client, headers, CSV)
+    if operation == "commit":
+        endpoint = f"{path}/commit"
+        body = BASIC_REQUEST
+        module, function = import_commit, "parse_import"
+        expected_status = 201
+    else:
+        committed = client.post(f"{path}/commit", headers=headers, json=BASIC_REQUEST)
+        assert committed.status_code == 201
+        endpoint = f"{API}/logs/{committed.json()['log_id']}/analysis"
+        body = {}
+        module, function = event_logs, "build_analysis"
+        expected_status = 200
+
+    started = ThreadEvent()
+    release = ThreadEvent()
+    original = getattr(module, function)
+
+    def paused_work(*args, **kwargs):
+        started.set()
+        if not release.wait(timeout=10):
+            raise TimeoutError("Heavy work was not released")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(module, function, paused_work)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        heavy = pool.submit(client.post, endpoint, headers=headers, json=body)
+        try:
+            assert started.wait(timeout=5)
+            listing = pool.submit(client.get, f"{API}/logs", headers=headers)
+            assert listing.result(timeout=3).status_code == 200
+            assert not heavy.done()
+        finally:
+            release.set()
+        assert heavy.result(timeout=5).status_code == expected_status

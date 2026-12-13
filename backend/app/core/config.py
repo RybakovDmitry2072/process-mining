@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     # 60 minutes * 24 hours * 8 days = 8 days
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
     FRONTEND_HOST: str = "http://localhost:5173"
-    MAX_FILE_SIZE: int | None = 10_000_000
+    MAX_FILE_SIZE: int = 10_000_000
 
     ENVIRONMENT: Literal["local", "staging", "production"] = "local"
 
@@ -96,7 +96,7 @@ class Settings(BaseSettings):
         if db.url:
             return db.url
 
-        if self.ENVIRONMENT == "local":
+        if self.ENVIRONMENT == "local" and not (db.postgres_server or db.postgres_user):
             return f"sqlite:///{BACKEND_DIR / 'process_mining.sqlite3'}"
 
         if not db.postgres_server or not db.postgres_user:
