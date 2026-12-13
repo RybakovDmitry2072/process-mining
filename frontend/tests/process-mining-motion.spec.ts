@@ -164,6 +164,42 @@ test("keeps the previous graph and camera while filtering and shows the latest t
       await page.getByRole("button", { name: "Показать подсказку" }).click()
       await expect(review).toContainText("Проверка → Решение")
     })
+    await test.step("closing map panels preserves scenario visibility", async () => {
+      const scenarios = page.getByRole("heading", {
+        name: "Сценарии",
+        exact: true,
+      })
+      const showScenarios = page.getByRole("button", {
+        name: "Показать сценарии",
+        exact: true,
+      })
+      const rulePanel = page.getByRole("region", {
+        name: "Проверка соответствия",
+      })
+      const detailPanel = page.getByRole("region", {
+        name: "Выбранный переход",
+      })
+      await expect(scenarios).toBeHidden()
+
+      await page
+        .getByRole("button", { name: "Проверка правила", exact: true })
+        .click()
+      await expect(rulePanel).toBeVisible()
+      await rulePanel.getByRole("button", { name: "Закрыть" }).click()
+      await expect(scenarios).toBeHidden()
+
+      await first.press("Enter")
+      await expect(detailPanel).toBeVisible()
+      await detailPanel.getByRole("button", { name: "Закрыть" }).click()
+      await expect(scenarios).toBeHidden()
+
+      await showScenarios.click()
+      await expect(scenarios).toBeVisible()
+      await first.press("Enter")
+      await detailPanel.getByRole("button", { name: "Закрыть" }).click()
+      await expect(scenarios).toBeVisible()
+      await page.getByRole("button", { name: "Свернуть сценарии" }).click()
+    })
     const viewport = page.locator(".react-flow__viewport")
     const transform = () =>
       viewport.evaluate((element) => getComputedStyle(element).transform)
@@ -278,6 +314,9 @@ test("compact map selector highlights routes and shared transitions independentl
   })
 
   await page.goto(`/logs/${logId}`)
+  await page
+    .getByRole("button", { name: "Показать сценарии", exact: true })
+    .click()
   await page.getByRole("checkbox", { name: "Выбрать Сценарий №1" }).check()
   await page.getByRole("checkbox", { name: "Выбрать Сценарий №2" }).check()
   await page

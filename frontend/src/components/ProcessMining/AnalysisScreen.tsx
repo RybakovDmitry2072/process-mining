@@ -70,7 +70,8 @@ export function AnalysisScreen({
   const [statisticsActions, setStatisticsActions] =
     useState<HTMLDivElement | null>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
-  const [panelOpen, setPanelOpen] = useState(true)
+  const [scenariosOpen, setScenariosOpen] = useState(false)
+  const [auxiliaryPanelOpen, setAuxiliaryPanelOpen] = useState(true)
   const [variantFilters, setVariantFilters] = useState<VariantFilters>({})
   const [variantPage, setVariantPage] = useState(1)
   const [selected, setSelected] = useState<string[]>([])
@@ -207,6 +208,8 @@ export function AnalysisScreen({
   )
   const missingEdge = !!activeEdge && !!analysis.data && !edge
   const showingDetail = !!edge || missingEdge
+  const hasAuxiliaryPanel = showingDetail || rulesOpen || !!compareIds
+  const panelOpen = hasAuxiliaryPanel ? auxiliaryPanelOpen : scenariosOpen
   const source = graph?.nodes.find(({ id }) => id === edge?.source)?.label
   const target = graph?.nodes.find(({ id }) => id === edge?.target)?.label
   const sla = useTransitionSla(logId, frame?.filters)
@@ -223,7 +226,7 @@ export function AnalysisScreen({
   const showEdge = useCallback((item: GraphEdge) => {
     setActiveEdge(edgeId(item))
     setPulse((previous) => previous + 1)
-    setPanelOpen(true)
+    setAuxiliaryPanelOpen(true)
   }, [])
 
   function updateReviewVisibility(hidden: boolean) {
@@ -338,14 +341,17 @@ export function AnalysisScreen({
             type="button"
             className="pm-btn"
             aria-expanded={panelOpen}
-            onClick={() => setPanelOpen(!panelOpen)}
+            onClick={() => {
+              if (hasAuxiliaryPanel) setAuxiliaryPanelOpen(!auxiliaryPanelOpen)
+              else setScenariosOpen(!scenariosOpen)
+            }}
           >
-            {panelOpen
-              ? showingDetail
+            {hasAuxiliaryPanel
+              ? auxiliaryPanelOpen
                 ? "Свернуть панель"
-                : "Свернуть сценарии"
-              : showingDetail
-                ? "Показать панель"
+                : "Показать панель"
+              : scenariosOpen
+                ? "Свернуть сценарии"
                 : "Показать сценарии"}
           </button>
         )}
@@ -400,7 +406,7 @@ export function AnalysisScreen({
                 aria-pressed={rulesOpen}
                 onClick={() => {
                   setRulesOpen(!rulesOpen)
-                  setPanelOpen(true)
+                  if (!rulesOpen) setAuxiliaryPanelOpen(true)
                   setActiveEdge(undefined)
                 }}
               >
@@ -587,6 +593,7 @@ export function AnalysisScreen({
               compare={() => {
                 setActiveEdge(undefined)
                 setCompareIds(selected)
+                setAuxiliaryPanelOpen(true)
               }}
               open={setVariantDetail}
               numbering={numbering}
