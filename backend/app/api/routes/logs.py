@@ -23,6 +23,7 @@ from app.api.schemas.logs import (
 from app.services.event_logs import (
     analyze_event_log,
     get_owned_log,
+    list_log_activities,
     list_owned_logs,
     search_event_log_variants,
 )
@@ -44,6 +45,19 @@ async def list_logs(
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> LogListResponse:
     return await list_owned_logs(session, current_user.id, page, page_size)
+
+
+@router.get("/{log_id}/activities", response_model=list[str])
+async def list_activities(
+    log_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> list[str] | JSONResponse:
+    log = await get_owned_log(session, log_id, current_user.id)
+    if log is None:
+        return not_found("Журнал не найден.")
+
+    return await list_log_activities(session, log.id)
 
 
 @router.post("/{log_id}/analysis", response_model=None)

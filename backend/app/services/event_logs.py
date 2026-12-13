@@ -123,6 +123,17 @@ async def load_case_attributes(session: AsyncSession, log_id: UUID) -> CaseAttri
     return dict(rows.all())
 
 
+async def list_log_activities(session: AsyncSession, log_id: UUID) -> list[str]:
+    rows = await session.exec(
+        select(Event.activity)
+        .join(Case)
+        .where(Case.log_id == log_id)
+        .distinct()
+        .order_by(Event.activity)
+    )
+    return list(rows.all())
+
+
 async def load_log_events(session: AsyncSession, log_id: UUID) -> Sequence[Event]:
     return (
         await session.exec(select(Event).join(Case).where(Case.log_id == log_id))

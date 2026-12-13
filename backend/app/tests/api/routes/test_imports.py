@@ -1927,3 +1927,13 @@ def test_precedence_reports_and_searches_violations_in_same_slice(
     )
     assert empty_scope.status_code == 200, empty_scope.text
     assert empty_scope.json() == {"evaluated_case_count": 0, "violated_case_count": 0}
+
+
+def test_log_activities_lists_distinct_activities_independently_of_the_map(
+    api, auth, rule_log_url
+):
+    client, _ = api
+    headers, _ = auth
+    response = client.get(f"{rule_log_url}/activities", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == ["A", "B", "C"]
