@@ -65,6 +65,11 @@ test("keeps the previous graph and camera while filtering and shows the latest t
           "access-control-allow-headers": "authorization,content-type",
         },
       })
+    } else if (pathname.endsWith("/activities")) {
+      await route.fulfill({
+        headers,
+        json: graph.nodes.map(({ label }) => label),
+      })
     } else if (pathname.endsWith("/analysis")) {
       const filtered = !!route.request().postDataJSON().filters.activity
       if (filtered) await filterGate
@@ -114,6 +119,8 @@ test("keeps the previous graph and camera while filtering and shows the latest t
       name: "Переход Проверка → Решение",
     })
     await expect(first).toBeVisible()
+    const review = page.getByRole("region", { name: "Переход для проверки" })
+    await expect(review).toContainText("Проверка → Решение")
     const viewport = page.locator(".react-flow__viewport")
     const transform = () =>
       viewport.evaluate((element) => getComputedStyle(element).transform)

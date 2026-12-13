@@ -81,11 +81,16 @@ export function overviewWidgets(
   viewWidth: number,
 ): Widget[] {
   const kpi = options.find((option) => option.type === "kpi")
-  const distribution = options.find((option) => option.type === "case_duration_histogram")
+  const distribution = options.find(
+    (option) => option.type === "case_duration_histogram",
+  )
   if (!kpi || !distribution) return []
   const gap = 16
   const sideBySide = viewWidth >= 560
-  const width = Math.max(240, Math.min(344, sideBySide ? (viewWidth - gap) / 2 : viewWidth))
+  const width = Math.max(
+    240,
+    Math.min(344, sideBySide ? (viewWidth - gap) / 2 : viewWidth),
+  )
   const height = 176
   const count = newWidget(kpi, { ...origin, width, height })
   const median = newWidget(kpi, {
@@ -101,5 +106,9 @@ export function overviewWidgets(
     height: 306,
   })
   if (!count || median?.type !== "kpi" || !histogram) return []
-  return [count, { ...median, params: { metric: "median_duration" } }, histogram]
+  return [
+    count,
+    { ...median, params: { metric: "median_duration" } },
+    histogram,
+  ]
 }

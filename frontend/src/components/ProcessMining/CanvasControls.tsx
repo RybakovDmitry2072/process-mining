@@ -1,17 +1,31 @@
 import { useReactFlow, useViewport, type Viewport } from "@xyflow/react"
+import { useEffect, useRef } from "react"
 import { FiMinus, FiPlus } from "react-icons/fi"
 
 export function CanvasControls({
   canFit,
   selectedIds,
+  cameraTarget,
   onCommitViewport,
 }: {
   canFit: boolean
   selectedIds?: string[]
+  cameraTarget?: string[]
   onCommitViewport?: (viewport: Viewport) => void
 }) {
   const { fitView, getViewport, zoomIn, zoomOut } = useReactFlow()
   const { zoom } = useViewport()
+
+  const lastTarget = useRef<string[] | undefined>(undefined)
+  useEffect(() => {
+    if (!cameraTarget || cameraTarget === lastTarget.current) return
+    lastTarget.current = cameraTarget
+    void fitView({
+      nodes: cameraTarget.map((id) => ({ id })),
+      padding: 0.3,
+      maxZoom: 1.3,
+    })
+  }, [cameraTarget, fitView])
 
   async function apply(action: Promise<boolean>) {
     if (await action) onCommitViewport?.(getViewport())
@@ -31,11 +45,19 @@ export function CanvasControls({
         <FiMinus />
       </button>
       {selectedIds && (
-        <button type="button" className="pm-btn" onClick={() => void apply(fitView({
-          nodes: selectedIds.map((id) => ({ id })),
-          padding: 0.3,
-          maxZoom: 1.3,
-        }))}>
+        <button
+          type="button"
+          className="pm-btn"
+          onClick={() =>
+            void apply(
+              fitView({
+                nodes: selectedIds.map((id) => ({ id })),
+                padding: 0.3,
+                maxZoom: 1.3,
+              }),
+            )
+          }
+        >
           К переходу
         </button>
       )}

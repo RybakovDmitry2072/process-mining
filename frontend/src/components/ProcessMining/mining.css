@@ -1646,3 +1646,13 @@
   display: grid;
   gap: 8px;
 }
+
+.pm-edge-detail {
+  overflow: auto;
+}
+.pm-analysis-filters-bar,
+.pm-general-filters .pm-filter-presets {
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+}

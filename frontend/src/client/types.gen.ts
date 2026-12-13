@@ -867,6 +867,12 @@ export type LogsListLogsData = {
 
 export type LogsListLogsResponse = (LogListResponse);
 
+export type LogsListActivitiesData = {
+    logId: string;
+};
+
+export type LogsListActivitiesResponse = (Array<(string)>);
+
 export type LogsAnalyzeLogData = {
     logId: string;
     requestBody?: (AnalysisRequest | null);

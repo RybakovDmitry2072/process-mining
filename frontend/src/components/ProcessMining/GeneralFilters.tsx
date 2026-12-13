@@ -97,22 +97,33 @@ export function GeneralFilters({
     >
       {title && <h2>{title}</h2>}
       {presets && (
-        <div className="pm-inline pm-filter-presets" aria-label="Быстрые фильтры">
-          <button type="button" className="pm-btn" onClick={() => {
-            if (!minDurationInput.current) return
-            minDurationInput.current.value = String(48 * 60)
-            minDurationInput.current.focus()
-          }}>
+        <fieldset
+          className="pm-inline pm-filter-presets"
+          aria-label="Быстрые фильтры"
+        >
+          <button
+            type="button"
+            className="pm-btn"
+            onClick={() => {
+              if (!minDurationInput.current) return
+              minDurationInput.current.value = String(48 * 60)
+              minDurationInput.current.focus()
+            }}
+          >
             Долгие экземпляры · от 48 ч
           </button>
-          <button type="button" className="pm-btn" onClick={() => {
-            if (!repeatCountInput.current) return
-            repeatCountInput.current.value = "2"
-            repeatInput.current?.focus()
-          }}>
+          <button
+            type="button"
+            className="pm-btn"
+            onClick={() => {
+              if (!repeatCountInput.current) return
+              repeatCountInput.current.value = "2"
+              repeatInput.current?.focus()
+            }}
+          >
             Повтор действия
           </button>
-        </div>
+        </fieldset>
       )}
       <fieldset>
         <legend>Дата первого события</legend>

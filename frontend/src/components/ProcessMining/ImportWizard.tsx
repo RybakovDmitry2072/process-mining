@@ -114,14 +114,23 @@ function canQuickReview(preview: ImportPreviewResponse) {
   const ambiguous = [mapping.case_id, mapping.activity, ...timeIndexes].some(
     (index) => {
       const aliases = roleAliases[suggested[index].role] ?? []
-      return preview.columns.filter(({ name }) => aliases.includes(name.trim().toLowerCase())).length > 1
+      return (
+        preview.columns.filter(({ name }) =>
+          aliases.includes(name.trim().toLowerCase()),
+        ).length > 1
+      )
     },
   )
   // The full wizard lets the user confirm the format of ambiguous short dates.
-  return !ambiguous && !preview.rows.some(({ values }) =>
-    timeIndexes.some((index) =>
-      /^\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?:\D|$)/.test(String(values[index] ?? "")),
-    ),
+  return (
+    !ambiguous &&
+    !preview.rows.some(({ values }) =>
+      timeIndexes.some((index) =>
+        /^\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?:\D|$)/.test(
+          String(values[index] ?? ""),
+        ),
+      ),
+    )
   )
 }
 
@@ -397,7 +406,11 @@ export function ImportWizard() {
     !sourceData || upload.isPending,
     !preview.data || previewErrors.length > 0,
     !mapping,
-    !preview.data || preview.isFetching || previewErrors.length > 0 || importing || !mapping,
+    !preview.data ||
+      preview.isFetching ||
+      previewErrors.length > 0 ||
+      importing ||
+      !mapping,
   ][step]
 
   return (
@@ -562,7 +575,10 @@ export function ImportWizard() {
                             className="pm-btn"
                             onClick={() => {
                               if (!getValues("columns").length) {
-                                setValue("columns", suggestColumns(sourceData.columns))
+                                setValue(
+                                  "columns",
+                                  suggestColumns(sourceData.columns),
+                                )
                               }
                               setQuickReview(true)
                               setStep(3)
@@ -705,20 +721,36 @@ export function ImportWizard() {
                 {quickReview && !importing && !completedLogId && (
                   <section aria-label="Распознанные колонки">
                     <ul>
-                      {columns.flatMap(({ role }, i) => role === "skip" ? [] : [
-                        <li key={i}>{roles[role]} · {sourceData?.columns[i]?.name}</li>,
-                      ])}
+                      {columns.flatMap(({ role }, i) =>
+                        role === "skip"
+                          ? []
+                          : [
+                              <li key={i}>
+                                {roles[role]} · {sourceData?.columns[i]?.name}
+                              </li>,
+                            ],
+                      )}
                     </ul>
                     {!!preview.data?.rows[0] && (
                       <p className="pm-hint">
-                        Пример времени в UTC · {timeRoles.flatMap((role) => {
-                          const index = mapping?.[role]
-                          const value = index == null ? null : preview.data?.rows[0]?.typed_values?.[index]
-                          return value == null ? [] : [String(value)]
-                        }).join(" · ")}
+                        Пример времени в UTC ·{" "}
+                        {timeRoles
+                          .flatMap((role) => {
+                            const index = mapping?.[role]
+                            const value =
+                              index == null
+                                ? null
+                                : preview.data?.rows[0]?.typed_values?.[index]
+                            return value == null ? [] : [String(value)]
+                          })
+                          .join(" · ")}
                       </p>
                     )}
-                    <button type="button" className="pm-btn" onClick={() => goTo(1)}>
+                    <button
+                      type="button"
+                      className="pm-btn"
+                      onClick={() => goTo(1)}
+                    >
                       Изменить сопоставление
                     </button>
                   </section>
@@ -800,7 +832,11 @@ export function ImportWizard() {
                   disabled={blocked}
                   onClick={() => (step === 3 ? save.mutate() : goTo(step + 1))}
                 >
-                  {importing ? "Импортируем…" : quickReview ? "Импортировать и открыть анализ" : nextLabels[step]}
+                  {importing
+                    ? "Импортируем…"
+                    : quickReview
+                      ? "Импортировать и открыть анализ"
+                      : nextLabels[step]}
                 </button>
               )}
             </footer>

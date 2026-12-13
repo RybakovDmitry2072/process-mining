@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useCallback, useEffect, useId, useMemo, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { FiArrowLeft } from "react-icons/fi"
 import {
   type AnalysisFilters,
@@ -28,6 +28,7 @@ import { PrecedenceCheck } from "./PrecedenceCheck"
 import { type AppliedVariant, ProcessMap } from "./ProcessMap"
 import { DetailDrawer, Problem } from "./Shared"
 import { StatisticsBoardScreen } from "./statistics/StatisticsBoardScreen"
+import { TransitionReview } from "./TransitionReview"
 import { TransitionSla, useTransitionSla } from "./TransitionSla"
 import { VariantComparison } from "./VariantComparison"
 import { VariantPanel } from "./VariantPanel"
@@ -54,6 +55,7 @@ export function AnalysisScreen({
   const [focusFrequent, setFocusFrequent] = useState(false)
   const [mode, setMode] = useState<"frequency" | "time">("frequency")
   const filterPanelId = useId()
+  const filterButton = useRef<HTMLButtonElement>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [filters, setFilters] = useState<AnalysisFilters>({})
   const [statisticsActions, setStatisticsActions] =
@@ -67,6 +69,7 @@ export function AnalysisScreen({
   const [applied, setApplied] = useState<string[]>([])
   const [numbering, setNumbering] = useState<Record<string, number>>({})
   const [variantDetail, setVariantDetail] = useState<VariantItem>()
+  const [cameraTarget, setCameraTarget] = useState<string[]>()
   const [activeEdge, setActiveEdge] = useState<string>()
   const [pulse, setPulse] = useState(0)
   const [showUpdating, setShowUpdating] = useState(false)
@@ -83,7 +86,10 @@ export function AnalysisScreen({
   })
   const visibleRoutes = compareIds ?? applied
   const mapFilters = useMemo(
-    () => ({ ...filters, ...(visibleRoutes.length > 0 && { variant_ids: visibleRoutes }) }),
+    () => ({
+      ...filters,
+      ...(visibleRoutes.length > 0 && { variant_ids: visibleRoutes }),
+    }),
     [filters, visibleRoutes],
   )
   const analysis = useQuery({
@@ -118,13 +124,10 @@ export function AnalysisScreen({
   })
   const allActivities = useQuery({
     queryKey: ["log-activities", logId],
-    queryFn: async () => {
-      const data = (await LogsService.analyzeLog({
-        logId,
-        requestBody: { include_variants: false },
-      })) as Analysis
-      return data.graph.nodes.map(({ label }) => label).sort((a, b) => a.localeCompare(b))
-    },
+    queryFn: async () =>
+      (await LogsService.listActivities({ logId })).sort((a, b) =>
+        a.localeCompare(b),
+      ),
     enabled: filtersOpen || statisticsOpen || rulesOpen,
     staleTime: Infinity,
   })
@@ -199,33 +202,25 @@ export function AnalysisScreen({
   const target = graph?.nodes.find(({ id }) => id === edge?.target)?.label
   const sla = useTransitionSla(logId, frame?.filters)
   const slaRule = sla.rules.find(
-    ({ from_activity, to_activity }) => from_activity === source && to_activity === target,
+    ({ from_activity, to_activity }) =>
+      from_activity === source && to_activity === target,
   )
   const slaResult = sla.report.data?.find(
-    ({ from_activity, to_activity }) => from_activity === source && to_activity === target,
+    ({ from_activity, to_activity }) =>
+      from_activity === source && to_activity === target,
   )
   const summary = frame?.summary
   const filterChips = analysisFilterChips(filters)
-  const review = useMemo(
-    () =>
-      graph?.edges
-        .filter((item) => item.case_count >= 3)
-        .sort(
-          (a, b) =>
-            b.median_interval_seconds - a.median_interval_seconds ||
-            b.case_count - a.case_count ||
-            edgeId(a).localeCompare(edgeId(b)),
-        )[0],
-    [graph],
-  )
-  const reviewSource = graph?.nodes.find(({ id }) => id === review?.source)?.label
-  const reviewTarget = graph?.nodes.find(({ id }) => id === review?.target)?.label
-
   const showEdge = useCallback((item: GraphEdge) => {
     setActiveEdge(edgeId(item))
     setPulse((previous) => previous + 1)
     setPanelOpen(true)
   }, [])
+
+  function closeFilters() {
+    setFiltersOpen(false)
+    filterButton.current?.focus()
+  }
 
   function applyFilters(next: AnalysisFilters) {
     setFilters(next)
@@ -311,6 +306,7 @@ export function AnalysisScreen({
             type="button"
             className="pm-btn"
             aria-expanded={filtersOpen}
+            ref={filterButton}
             aria-controls={filterPanelId}
             onClick={() => setFiltersOpen(!filtersOpen)}
           >
@@ -335,21 +331,39 @@ export function AnalysisScreen({
         )}
         <UserMenu />
       </header>
-      {view !== "statistics" && (filterChips.length > 0 || (updating && showUpdating)) && (
-        <div className="pm-analysis-filters-bar" aria-label="Применённые фильтры">
-          {filterChips.map(({ key, label }) => (
-            <button type="button" className="pm-btn" key={key} aria-label={`Удалить фильтр «${label}»`} onClick={() => {
-              const next = { ...filters }
-              delete next[key]
-              applyFilters(next)
-            }}>
-              {label} ×
-            </button>
-          ))}
-          {filterChips.length > 1 && <button type="button" className="pm-btn pm-ghost" onClick={() => applyFilters({})}>Сбросить все</button>}
-          {updating && showUpdating && <output>Обновляем карту…</output>}
-        </div>
-      )}
+      {view !== "statistics" &&
+        (filterChips.length > 0 || (updating && showUpdating)) && (
+          <fieldset
+            className="pm-analysis-filters-bar"
+            aria-label="Применённые фильтры"
+          >
+            {filterChips.map(({ key, label }) => (
+              <button
+                type="button"
+                className="pm-btn"
+                key={key}
+                aria-label={`Удалить фильтр «${label}»`}
+                onClick={() => {
+                  const next = { ...filters }
+                  delete next[key]
+                  applyFilters(next)
+                }}
+              >
+                {label} ×
+              </button>
+            ))}
+            {filterChips.length > 1 && (
+              <button
+                type="button"
+                className="pm-btn pm-ghost"
+                onClick={() => applyFilters({})}
+              >
+                Сбросить все
+              </button>
+            )}
+            {updating && showUpdating && <output>Обновляем карту…</output>}
+          </fieldset>
+        )}
       <div className="pm-analysis-body" hidden={view !== "map"}>
         <main className="pm-map" aria-label="Карта процесса">
           <div className="pm-map-top">
@@ -360,7 +374,10 @@ export function AnalysisScreen({
               </strong>
             </span>
             <div className="pm-map-tabs">
-              <button type="button" className="pm-btn pm-ghost" aria-pressed={rulesOpen}
+              <button
+                type="button"
+                className="pm-btn pm-ghost"
+                aria-pressed={rulesOpen}
                 onClick={() => {
                   setRulesOpen(!rulesOpen)
                   setPanelOpen(true)
@@ -400,32 +417,19 @@ export function AnalysisScreen({
               </button>
             </div>
           </div>
-          {review && summary && reviewSource !== undefined && reviewTarget !== undefined ? (
-            <section className="pm-map-review" aria-label="Переход для проверки">
-              <div>
-                <strong>Переход для проверки · {reviewSource} → {reviewTarget}</strong>
-                <div className="pm-hint">
-                  Медиана {duration(review.median_interval_seconds)} ·{" "}
-                  {number(review.occurrence_count)} переходов ·{" "}
-                  {number(review.case_count)} из {number(summary.case_count)} экземпляров
-                </div>
-              </div>
-              <div className="pm-inline">
-                <button type="button" className="pm-btn" onClick={() => showEdge(review)}>
-                  Показать переход
-                </button>
-                <button type="button" className="pm-btn" onClick={() => {
-                  showEdge(review)
-                  openCases({ from_activity: reviewSource, to_activity: reviewTarget })
-                }}>
-                  Открыть экземпляры
-                </button>
-              </div>
-            </section>
-          ) : !!graph?.edges.length && (
-            <p className="pm-map-review pm-hint">
-              В этом срезе ни один переход не встречается в трёх экземплярах.
-            </p>
+          {frame && (
+            <TransitionReview
+              graph={frame.graph}
+              caseCount={frame.summary.case_count}
+              showEdge={(edge) => {
+                showEdge(edge)
+                setCameraTarget([edge.source, edge.target])
+              }}
+              openCases={(edge, transition) => {
+                showEdge(edge)
+                openCases(transition)
+              }}
+            />
           )}
           {analysis.isError && (
             <div className={frame ? "pm-map-update-error" : "pm-map-message"}>
@@ -445,8 +449,14 @@ export function AnalysisScreen({
                 graph={frame.graph}
                 layout={frame.layout}
                 comparison={comparison}
+                cameraTarget={cameraTarget}
+                mainRoute={frame.frequent?.activities}
                 slaResults={sla.report.data}
-                focusedRoute={focusFrequent && !compareIds ? frame.frequent?.activities : undefined}
+                focusedRoute={
+                  focusFrequent && !compareIds
+                    ? frame.frequent?.activities
+                    : undefined
+                }
                 mode={mode}
                 activeEdge={activeEdge}
                 pulse={pulse}
@@ -473,20 +483,45 @@ export function AnalysisScreen({
         </main>
         <aside className="pm-analysis-side" hidden={!panelOpen}>
           {rulesOpen && frame && !showingDetail && view !== "statistics" && (
-            <PrecedenceCheck logId={logId} activities={allActivities.data ?? []} filters={frame.filters}
-              openViolations={openViolations} close={() => setRulesOpen(false)} />
+            <PrecedenceCheck
+              logId={logId}
+              activities={allActivities.data ?? []}
+              filters={frame.filters}
+              openViolations={openViolations}
+              close={() => setRulesOpen(false)}
+            />
           )}
-          {compareIds && !showingDetail && !rulesOpen && (
-            frame?.comparing && frame.applied.every((id, i) => id === compareIds[i]) ? (
-              <VariantComparison variants={frame.variants} ids={compareIds} total={variants.data?.summary.case_count} close={() => setCompareIds(undefined)} />
+          {compareIds &&
+            !showingDetail &&
+            !rulesOpen &&
+            (frame?.comparing &&
+            frame.applied.every((id, i) => id === compareIds[i]) ? (
+              <VariantComparison
+                variants={frame.variants}
+                ids={compareIds}
+                total={variants.data?.summary.case_count}
+                close={() => setCompareIds(undefined)}
+              />
             ) : (
               <div className="pm-side-content">
-                <output>{analysis.isError ? "Сравнение недоступно." : "Сравниваем маршруты…"}</output>
-                <button type="button" className="pm-btn" onClick={() => setCompareIds(undefined)}>Отмена</button>
+                <output>
+                  {analysis.isError
+                    ? "Сравнение недоступно."
+                    : "Сравниваем маршруты…"}
+                </output>
+                <button
+                  type="button"
+                  className="pm-btn"
+                  onClick={() => setCompareIds(undefined)}
+                >
+                  Отмена
+                </button>
               </div>
-            )
-          )}
-          <div className="pm-variant-pane" hidden={showingDetail || !!compareIds || rulesOpen}>
+            ))}
+          <div
+            className="pm-variant-pane"
+            hidden={showingDetail || !!compareIds || rulesOpen}
+          >
             <VariantPanel
               data={variants.data}
               error={variants.error}
@@ -541,7 +576,9 @@ export function AnalysisScreen({
                   <dd>{number(edge.case_count)}</dd>
                 </div>
                 <div>
-                  <dt title="Медиана по всем вхождениям. Интервал между отметками может включать ожидание и работу.">Медиана интервала</dt>
+                  <dt title="Медиана по всем вхождениям. Интервал между отметками может включать ожидание и работу.">
+                    Медиана интервала
+                  </dt>
                   <dd>{duration(edge.median_interval_seconds)}</dd>
                 </div>
               </dl>
@@ -550,7 +587,7 @@ export function AnalysisScreen({
                   Сценарии{" "}
                   {comparison
                     .filter(({ id }) => edge.variant_ids?.includes(id))
-                    .map(({ number }) => `№${number}`)
+                    .map(({ number, label }) => label ?? `№${number}`)
                     .join(", ")}
                 </p>
               )}
@@ -575,9 +612,13 @@ export function AnalysisScreen({
                 canAdd={sla.canAdd}
                 save={sla.update}
                 remove={(rule) => sla.update(rule, true)}
-                openBreaches={(seconds) => openCases({
-                  from_activity: source, to_activity: target, exceeds_seconds: seconds,
-                })}
+                openBreaches={(seconds) =>
+                  openCases({
+                    from_activity: source,
+                    to_activity: target,
+                    exceeds_seconds: seconds,
+                  })
+                }
               />
             </section>
           )}
@@ -626,18 +667,22 @@ export function AnalysisScreen({
           openCase={setCaseId}
         />
       )}
-      <section id={filterPanelId} className="pm-analysis-filter-panel" hidden={!filtersOpen || view === "statistics"}>
+      <section
+        id={filterPanelId}
+        className="pm-analysis-filter-panel"
+        hidden={!filtersOpen || view === "statistics"}
+      >
         {filtersOpen && view !== "statistics" && (
           <GeneralFilters
             key={JSON.stringify(filters)}
             title="Фильтры карты и экземпляров"
             presets
-            close={() => setFiltersOpen(false)}
+            close={closeFilters}
             filters={filters}
             activities={allActivities.data ?? []}
             apply={(next) => {
               applyFilters(next)
-              setFiltersOpen(false)
+              closeFilters()
             }}
           />
         )}

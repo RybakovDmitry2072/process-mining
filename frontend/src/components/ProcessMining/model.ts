@@ -1,4 +1,9 @@
-import { type AnalysisFilters, ApiError, LogsService, type VariantItem } from "@/client"
+import {
+  type AnalysisFilters,
+  ApiError,
+  LogsService,
+  type VariantItem,
+} from "@/client"
 
 export interface GraphNode {
   id: string
@@ -77,23 +82,38 @@ export function errorMessage(error: unknown, fallback: string) {
 }
 
 export function analysisFilterChips(filters: AnalysisFilters) {
-  const { activity, activity_repetition, case_attribute, date_from, date_to, min_duration_seconds, max_duration_seconds } = filters
+  const {
+    activity,
+    activity_repetition,
+    case_attribute,
+    date_from,
+    date_to,
+    min_duration_seconds,
+    max_duration_seconds,
+  } = filters
   const chips: { key: keyof AnalysisFilters; label: string }[] = []
   if (date_from) chips.push({ key: "date_from", label: `С ${date_from}` })
   if (date_to) chips.push({ key: "date_to", label: `По ${date_to}` })
   if (activity) chips.push({ key: "activity", label: activity })
-  if (activity_repetition) chips.push({
-    key: "activity_repetition",
-    label: `${activity_repetition.activity} ≥ ${activity_repetition.min_count} раз(а)`,
-  })
-  if (case_attribute) chips.push({
-    key: "case_attribute", label: `${case_attribute.name} = ${case_attribute.value}`,
-  })
-  if (min_duration_seconds != null) chips.push({
-    key: "min_duration_seconds", label: `Длительность от ${duration(min_duration_seconds)}`,
-  })
-  if (max_duration_seconds != null) chips.push({
-    key: "max_duration_seconds", label: `Длительность до ${duration(max_duration_seconds)}`,
-  })
+  if (activity_repetition)
+    chips.push({
+      key: "activity_repetition",
+      label: `${activity_repetition.activity} ≥ ${activity_repetition.min_count} раз(а)`,
+    })
+  if (case_attribute)
+    chips.push({
+      key: "case_attribute",
+      label: `${case_attribute.name} = ${case_attribute.value}`,
+    })
+  if (min_duration_seconds != null)
+    chips.push({
+      key: "min_duration_seconds",
+      label: `Длительность от ${duration(min_duration_seconds)}`,
+    })
+  if (max_duration_seconds != null)
+    chips.push({
+      key: "max_duration_seconds",
+      label: `Длительность до ${duration(max_duration_seconds)}`,
+    })
   return chips
 }

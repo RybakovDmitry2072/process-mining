@@ -31,7 +31,7 @@ const preview: ImportPreviewResponse = {
   ],
 }
 
-async function mockImport(page: Page) {
+async function mockImport(page: Page, quick = false) {
   await page.emulateMedia({ reducedMotion: "reduce" })
   let job: ImportJobResponse = {
     job_id: jobId,
@@ -132,13 +132,25 @@ async function mockImport(page: Page) {
       `case_id,activity,occurred_at\n001,Создание,${timestamp}\n`,
     ),
   })
-  for (const name of [
-    "Настроить типы",
-    "Назначить роли",
-    "К завершению",
-    "Импортировать журнал",
-  ]) {
-    await page.getByRole("button", { name, exact: true }).click()
+  if (quick) {
+    await page
+      .getByRole("button", { name: "Проверить распознанные колонки" })
+      .click()
+    await expect(
+      page.getByRole("region", { name: "Распознанные колонки" }),
+    ).toContainText("ID экземпляра · case_id")
+    await page
+      .getByRole("button", { name: "Импортировать и открыть анализ" })
+      .click()
+  } else {
+    for (const name of [
+      "Настроить типы",
+      "Назначить роли",
+      "К завершению",
+      "Импортировать журнал",
+    ]) {
+      await page.getByRole("button", { name, exact: true }).click()
+    }
   }
 
   return (next: Omit<ImportJobResponse, "job_id">) => {
@@ -286,4 +298,16 @@ test("на узком экране полоски стоят друг под д�
     body: await page.locator(".pm-import-card").screenshot(),
     contentType: "image/png",
   })
+})
+
+test("переходит на карту после импорта с распознанными колонками", async ({
+  page,
+}) => {
+  const setJob = await mockImport(page, true)
+  setJob({
+    status: "completed",
+    stage: "saving",
+    result: { log_id: logId, event_count: 600, case_count: 200, warnings: [] },
+  })
+  await expect(page).toHaveURL(new RegExp(`/logs/${logId}$`))
 })

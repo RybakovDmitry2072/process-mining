@@ -237,7 +237,12 @@ export function VariantPanel({
       </div>
       <footer className="pm-variant-footer">
         <p>Выбрано сценариев {number(selected.length)}</p>
-        <button type="button" className="pm-btn" disabled={selected.length !== 2} onClick={compare}>
+        <button
+          type="button"
+          className="pm-btn"
+          disabled={selected.length !== 2}
+          onClick={compare}
+        >
           Сравнить два маршрута
         </button>
         <button

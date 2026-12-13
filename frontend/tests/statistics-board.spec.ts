@@ -13,6 +13,7 @@ const catalog = {
       displays: ["line", "bar"],
       params: { interval: { values: ["day", "week", "month"] } },
     },
+    { type: "case_duration_histogram", displays: ["bar"], params: {} },
     {
       type: "kpi",
       displays: ["number"],
@@ -134,11 +135,26 @@ async function setup(page: Page, withExplorer = false) {
                       },
                     ],
                   }
-                : { metric: "case_count", unit: "count", value: 11 },
+                : widget.type === "case_duration_histogram"
+                  ? {
+                      bins: [
+                        { from_seconds: 0, to_seconds: 1800, case_count: 11 },
+                      ],
+                    }
+                  : widget.type === "kpi" &&
+                      widget.params?.metric === "median_duration"
+                    ? {
+                        metric: "median_duration",
+                        unit: "seconds",
+                        value: 1800,
+                      }
+                    : { metric: "case_count", unit: "count", value: 11 },
         })),
       })
     } else if (pathname.endsWith("/statistics/drill")) {
       await reply({ items: ["001"], total: 1, page: 1, page_size: 20 })
+    } else if (pathname.endsWith("/activities")) {
+      await reply(["Создан"])
     } else if (pathname.endsWith("/analysis")) {
       await reply({
         summary: { event_count: 7, case_count: 7, variant_count: 1 },
@@ -442,4 +458,21 @@ test("shares the header menus and fits the saved statistics board", async ({
   expect(saved?.x).not.toBe(0)
   await page.reload()
   await expect(scale).toContainText(`${Math.round((saved?.zoom ?? 1) * 100)}%`)
+})
+
+test("добавляет и восстанавливает три карточки обзора", async ({ page }) => {
+  const api = await setup(page)
+  await page.goto(`/logs/${logId}`)
+  await page.getByRole("button", { name: "Статистика", exact: true }).click()
+  await page.getByRole("button", { name: "Добавить обзор процесса" }).click()
+  await expect
+    .poll(() => api.saved().widgets?.map(({ type }) => type))
+    .toEqual(["kpi", "kpi", "case_duration_histogram"])
+  await page.reload()
+  await expect(
+    page.getByText("Распределение длительности", { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Добавить обзор процесса" }),
+  ).toHaveCount(0)
 })

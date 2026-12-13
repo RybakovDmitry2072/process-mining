@@ -37,7 +37,11 @@ export function Cases({
 }: CasesProps) {
   const labelId = useId()
   const request = {
-    filters: { ...filters, ...(transition && { transition }), ...(precedence && { precedence_violation: precedence }) },
+    filters: {
+      ...filters,
+      ...(transition && { transition }),
+      ...(precedence && { precedence_violation: precedence }),
+    },
     page,
     page_size: PAGE_SIZE,
   }
@@ -55,13 +59,19 @@ export function Cases({
           onClick={clearTransition}
         >
           Переход {transition.from_activity} → {transition.to_activity}
-          {transition.exceeds_seconds != null && ` · дольше ${duration(transition.exceeds_seconds)}`}{" "}
+          {transition.exceeds_seconds != null &&
+            ` · дольше ${duration(transition.exceeds_seconds)}`}{" "}
           <FiX aria-hidden />
         </button>
       )}
       {precedence && (
-        <button type="button" className="pm-btn pm-soft pm-transition-chip" onClick={clearTransition}>
-          Нарушение · «{precedence.required_activity}» перед «{precedence.dependent_activity}» <FiX aria-hidden />
+        <button
+          type="button"
+          className="pm-btn pm-soft pm-transition-chip"
+          onClick={clearTransition}
+        >
+          Нарушение · «{precedence.required_activity}» перед «
+          {precedence.dependent_activity}» <FiX aria-hidden />
         </button>
       )}
       <section className="pm-card" aria-labelledby={labelId}>
@@ -152,7 +162,9 @@ export function Timeline({
     staleTime: Infinity,
   })
   const firstRequiredIndex = precedence
-    ? timeline.data?.events.findIndex(({ activity }) => activity === precedence.required_activity) ?? -1
+    ? (timeline.data?.events.findIndex(
+        ({ activity }) => activity === precedence.required_activity,
+      ) ?? -1)
     : -1
   return (
     <DetailDrawer title={`Экземпляр ${caseId}`} onClose={close}>
@@ -193,7 +205,10 @@ export function Timeline({
                 <strong>{event.activity}</strong>
                 {precedence?.dependent_activity === event.activity &&
                   (firstRequiredIndex === -1 || index < firstRequiredIndex) && (
-                    <span className="pm-inline-error">Нарушение · «{precedence.required_activity}» ранее отсутствует</span>
+                    <span className="pm-inline-error">
+                      Нарушение · «{precedence.required_activity}» ранее
+                      отсутствует
+                    </span>
                   )}
                 <span>Строка {event.source_row}</span>
                 {event.attributes &&
