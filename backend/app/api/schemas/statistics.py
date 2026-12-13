@@ -4,6 +4,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.api.schemas.exploration import (
+    ExploreCatalog,
+    ExploreDisplay,
+    ExploreResult,
+    ExploreWidget,
+)
 from app.api.schemas.imports_drafts import CellValue
 from app.api.schemas.logs import FilteredLogRequest, NonBlankString
 
@@ -92,7 +98,8 @@ QueryWidget = Annotated[
     | HistogramWidget
     | ActivityWidget
     | VariantsWidget
-    | AttributeWidget,
+    | AttributeWidget
+    | ExploreWidget,
     Field(discriminator="type"),
 ]
 
@@ -138,13 +145,34 @@ class BoardAttributeWidget(AttributeWidget, WidgetPlacement):
     display: Literal["horizontal_bar"] = "horizontal_bar"
 
 
+class BoardExploreWidget(ExploreWidget, WidgetPlacement):
+    display: ExploreDisplay
+    title: str = Field(default="Мой график", min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def validate_display(self) -> "BoardExploreWidget":
+        group = self.params.group
+        if self.display == "number" and group is not None:
+            raise ValueError("Для числа группировка не нужна.")
+        if self.display == "line" and (group is None or group.kind != "time"):
+            raise ValueError("Для линии нужна группировка по времени.")
+        if (self.display == "histogram") != (
+            group is not None and group.kind == "bins"
+        ):
+            raise ValueError("Интервалы значений используются только для гистограммы.")
+        if self.display in {"bar", "horizontal_bar"} and group is None:
+            raise ValueError("Для столбцов выбери группировку.")
+        return self
+
+
 BoardWidget = Annotated[
     BoardKPIWidget
     | BoardStartsWidget
     | BoardHistogramWidget
     | BoardActivityWidget
     | BoardVariantsWidget
-    | BoardAttributeWidget,
+    | BoardAttributeWidget
+    | BoardExploreWidget,
     Field(discriminator="type"),
 ]
 
@@ -188,6 +216,7 @@ class StatisticsCatalog(StatisticsModel):
     widgets: list[CatalogWidget]
     case_attributes: list[str]
     max_widgets: int
+    explore: ExploreCatalog | None = None
 
 
 class KPIData(StatisticsModel):
@@ -284,7 +313,8 @@ WidgetResult = Annotated[
     | HistogramResult
     | ActivityResult
     | VariantsResult
-    | AttributeResult,
+    | AttributeResult
+    | ExploreResult,
     Field(discriminator="type"),
 ]
 

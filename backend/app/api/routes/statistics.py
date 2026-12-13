@@ -6,16 +6,28 @@ from fastapi.responses import JSONResponse
 
 from app.api.deps import CurrentUser, SessionDep
 from app.api.route_support import LogsRoute, not_found
+from app.api.schemas.exploration import (
+    ExploreDrillRequest,
+    ExploreDrillResponse,
+    ExploreField,
+    ExploreWidget,
+)
 from app.api.schemas.statistics import (
     AttributeWidget,
+    QueryWidget,
     StatisticsBoard,
     StatisticsCatalog,
     StatisticsQuery,
     StatisticsResponse,
-    WidgetRequest,
 )
 from app.models import EventLog
 from app.services.event_logs import get_owned_log
+from app.services.exploration import query_drill
+from app.services.exploration_fields import (
+    InvalidExploration,
+    explore_catalog,
+    explore_fields,
+)
 from app.services.process_statistics import StatisticsRangeTooLarge, query_statistics
 from app.services.statistics_boards import (
     build_catalog,
@@ -32,8 +44,8 @@ router = APIRouter(
 
 
 async def validate_attributes(
-    session: SessionDep, log: EventLog, widgets: Sequence[WidgetRequest]
-) -> None:
+    session: SessionDep, log: EventLog, widgets: Sequence[QueryWidget]
+) -> dict[UUID, dict[str, ExploreField]]:
     requested = {
         widget.params.attribute
         for widget in widgets
@@ -46,6 +58,15 @@ async def validate_attributes(
                 status_code=422,
                 detail=f"Атрибуты не найдены в журнале: {', '.join(sorted(unknown))}.",
             )
+
+    charts = [widget for widget in widgets if isinstance(widget, ExploreWidget)]
+    if not charts:
+        return {}
+    catalog = await explore_catalog(session, log)
+    try:
+        return {widget.id: explore_fields(widget.params, catalog) for widget in charts}
+    except InvalidExploration as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.get("/board", response_model=StatisticsBoard)
@@ -94,7 +115,14 @@ async def get_catalog(
     log = await get_owned_log(session, log_id, current_user.id)
     if log is None:
         return not_found("Журнал не найден.")
-    return build_catalog(await case_attribute_names(session, log))
+    explore = await explore_catalog(session, log)
+    case_attributes = sorted(
+        item.id.removeprefix("case.attr.")
+        for item in explore.fields
+        if item.id.startswith("case.attr.")
+    )
+    catalog = build_catalog(case_attributes)
+    return catalog.model_copy(update={"explore": explore})
 
 
 @router.post("/query", response_model=StatisticsResponse)
@@ -108,8 +136,26 @@ async def calculate_statistics(
     if log is None:
         return not_found("Журнал не найден.")
 
-    await validate_attributes(session, log, body.widgets)
+    fields = await validate_attributes(session, log, body.widgets)
     try:
-        return await query_statistics(session, log, body)
-    except StatisticsRangeTooLarge as error:
+        return await query_statistics(session, log, body, fields)
+    except (StatisticsRangeTooLarge, InvalidExploration) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.post("/drill", response_model=ExploreDrillResponse)
+async def drill_statistics(
+    log_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+    body: ExploreDrillRequest,
+) -> ExploreDrillResponse | JSONResponse:
+    log = await get_owned_log(session, log_id, current_user.id)
+    if log is None:
+        return not_found("Журнал не найден.")
+    catalog = await explore_catalog(session, log)
+    try:
+        fields = explore_fields(body.chart, catalog)
+        return await query_drill(session, log, body, fields)
+    except InvalidExploration as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

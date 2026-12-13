@@ -1686,3 +1686,164 @@ def test_statistics_calculates_cards_on_the_journal_slice(api, auth):
         f"{endpoint}/query", headers=headers, json={"widgets": [widgets[0]] * 2}
     )
     assert duplicate.status_code == 422
+
+
+def test_exploration_builds_second_buckets_and_opens_the_same_cases(api, auth):
+    client, _ = api
+    headers, _ = auth
+    draft = upload_csv(
+        client,
+        headers,
+        b"Case,Activity,Time,Channel,Cost\n"
+        b"001,Paid,2026-12-11T11:20:00Z,Web,15\n"
+        b"001,Paid,2026-12-11T11:20:09Z,Web,20\n"
+        b"002,Created,2026-12-11T11:20:10Z,Offline,30\n"
+        b"002,Paid,2026-12-11T11:20:20Z,Offline,40\n"
+        b"003,Created,2026-12-11T11:20:05Z,Offline,1\n",
+    )
+    response = client.post(
+        f"{draft}/commit",
+        headers=headers,
+        json={
+            **BASIC_REQUEST,
+            "timezone": "Europe/Moscow",
+            "mapping": {
+                **BASIC_REQUEST["mapping"],
+                "case_attributes": [3],
+                "event_attributes": [4],
+            },
+            "column_types": {"4": {"data_type": "number"}},
+        },
+    )
+    assert response.status_code == 201, response.text
+    url = f"{API}/logs/{response.json()['log_id']}/statistics"
+    metadata = client.get(f"{url}/catalog", headers=headers).json()["explore"]
+    assert 10 in metadata["intervals"]
+    fields = {item["id"]: item for item in metadata["fields"]}
+    assert fields["event.attr.Cost"]["kind"] == "number"
+    assert fields["case.attr.Channel"]["sources"] == ["cases", "events", "transitions"]
+    common = {
+        "source": "events",
+        "operation": "count",
+        "from_at": "2026-12-11T14:20:00+03:00",
+        "to_at": "2026-12-11T14:20:30+03:00",
+        "group": {"kind": "time", "field": "event.time", "step": 10},
+        "filters": [{"field": "event.activity", "operator": "eq", "value": "Paid"}],
+    }
+    distinct = {**common, "operation": "distinct_cases"}
+    case_rate = {
+        "source": "cases",
+        "operation": "case_rate",
+        "group": {"kind": "category", "field": "case.attr.Channel"},
+        "numerator": [
+            {"field": "case.activity", "operator": "contains", "value": "Paid"}
+        ],
+    }
+    widgets = [
+        {"id": str(uuid4()), "type": "explore", "params": chart}
+        for chart in (common, distinct, case_rate)
+    ]
+    result = client.post(f"{url}/query", headers=headers, json={"widgets": widgets})
+    assert result.status_code == 200, result.text
+    counts, unique, rate = [item["data"]["rows"] for item in result.json()["widgets"]]
+    assert [row["value"] for row in counts] == [2, 0, 1]
+    assert [row["value"] for row in unique] == [1, 0, 1]
+    assert counts[0]["period_start"] == "2026-12-11T14:20:00+03:00"
+    assert counts[1]["period_end"] == "2026-12-11T14:20:20+03:00"
+    assert [
+        (row["label"], row["numerator_count"], row["case_count"], row["value"])
+        for row in rate
+    ] == [("Web", 1, 1, 1), ("Offline", 1, 2, 0.5)]
+
+    drilled = client.post(
+        f"{url}/drill", headers=headers, json={"chart": common, "key": counts[0]["key"]}
+    )
+    assert drilled.status_code == 200, drilled.text
+    assert drilled.json()["items"] == ["001"]
+    assert drilled.json()["total"] == 1
+
+    scoped = client.post(
+        f"{url}/query",
+        headers=headers,
+        json={
+            "filters": {"case_attribute": {"name": "Channel", "value": "Web"}},
+            "widgets": widgets[:1],
+        },
+    )
+    assert [row["value"] for row in scoped.json()["widgets"][0]["data"]["rows"]] == [
+        2,
+        0,
+        0,
+    ]
+
+    for invalid in (
+        {**common, "from_at": "2026-12-11T00:00:00Z"},
+        {**common, "group": {"kind": "time", "field": "event.activity", "step": 10}},
+    ):
+        result = client.post(
+            f"{url}/query",
+            headers=headers,
+            json={
+                "widgets": [{**widgets[0], "params": invalid}],
+            },
+        )
+        assert result.status_code == 422, result.text
+
+    board = client.put(
+        f"{url}/board",
+        headers=headers,
+        json={
+            "revision": 0,
+            "widgets": [
+                {
+                    **widgets[0],
+                    "title": "Оплаты каждые 10 секунд",
+                    "display": "line",
+                    "layout": {"x": 0, "y": 0, "width": 450, "height": 300},
+                }
+            ],
+        },
+    )
+    assert board.status_code == 200, board.text
+    assert client.get(f"{url}/board", headers=headers).json() == board.json()
+
+
+def test_exploration_distinguishes_the_repeated_hour_in_the_journal_timezone(api, auth):
+    client, _ = api
+    headers, _ = auth
+    draft = upload_csv(
+        client,
+        headers,
+        b"Case,Activity,Time\n"
+        b"001,Checked,2026-10-25T00:15:00Z\n"
+        b"002,Checked,2026-10-25T01:15:00Z\n",
+    )
+    committed = client.post(
+        f"{draft}/commit",
+        headers=headers,
+        json={**BASIC_REQUEST, "timezone": "Europe/Amsterdam"},
+    )
+    assert committed.status_code == 201, committed.text
+    result = client.post(
+        f"{API}/logs/{committed.json()['log_id']}/statistics/query",
+        headers=headers,
+        json={
+            "widgets": [
+                {
+                    "id": str(uuid4()),
+                    "type": "explore",
+                    "params": {
+                        "source": "events",
+                        "group": {"kind": "time", "field": "event.time", "step": 3600},
+                    },
+                }
+            ]
+        },
+    )
+    assert result.status_code == 200, result.text
+    rows = result.json()["widgets"][0]["data"]["rows"]
+    assert [(row["period_start"], row["value"]) for row in rows] == [
+        ("2026-10-25T02:00:00+02:00", 1),
+        ("2026-10-25T02:00:00+01:00", 1),
+    ]
+    assert rows[0]["key"] != rows[1]["key"]

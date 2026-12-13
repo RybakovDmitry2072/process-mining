@@ -4,10 +4,17 @@ from collections.abc import Sequence
 from datetime import date, timedelta, timezone
 from functools import partial
 from statistics import median
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.api.schemas.exploration import (
+    ExploreField,
+    ExploreResult,
+    ExploreSource,
+    ExploreWidget,
+)
 from app.api.schemas.imports_drafts import CellValue
 from app.api.schemas.statistics import (
     MAX_TOP,
@@ -42,6 +49,7 @@ from app.api.schemas.statistics import (
 from app.core.workers import run_heavy_work
 from app.models import Event, EventLog
 from app.services.event_logs import load_case_attributes, load_log_events
+from app.services.exploration import ChartCalculation, records
 from app.services.process_analysis import CaseAttributes, iter_filtered_cases, stable_id
 
 MAX_PERIODS = 5000
@@ -111,6 +119,7 @@ def build_statistics(
     *,
     journal_timezone: ZoneInfo,
     case_attributes: CaseAttributes,
+    chart_fields: dict[UUID, dict[str, ExploreField]] | None = None,
 ) -> StatisticsResponse:
     starts: dict[Period, Counter[date]] = {
         widget.params.interval: Counter()
@@ -137,6 +146,17 @@ def build_statistics(
         isinstance(widget, HistogramWidget) for widget in request.widgets
     )
 
+    charts = {
+        widget.id: ChartCalculation(
+            widget.params, (chart_fields or {})[widget.id], journal_timezone
+        )
+        for widget in request.widgets
+        if isinstance(widget, ExploreWidget)
+    }
+    by_source: dict[ExploreSource, list[ChartCalculation]] = {}
+    for chart in charts.values():
+        by_source.setdefault(chart.params.source, []).append(chart)
+
     case_count = 0
     event_count = 0
     durations: list[float] = []
@@ -150,6 +170,10 @@ def build_statistics(
         case_attributes=case_attributes,
     )
     for trace, case_events in cases:
+        for source, calculations in by_source.items():
+            for record in records(trace, case_events, source):
+                for calculation in calculations:
+                    calculation.add(case_events[0].case_ref, record)
         case_count += 1
         event_count += len(case_events)
         if count_routes:
@@ -276,6 +300,8 @@ def build_statistics(
                     ),
                 )
             )
+        elif isinstance(widget, ExploreWidget):
+            results.append(ExploreResult(id=widget.id, data=charts[widget.id].result()))
         else:
             attribute = widget.params.attribute
             ranked_values = sorted(
@@ -298,7 +324,10 @@ def build_statistics(
 
 
 async def query_statistics(
-    session: AsyncSession, log: EventLog, request: StatisticsQuery
+    session: AsyncSession,
+    log: EventLog,
+    request: StatisticsQuery,
+    chart_fields: dict[UUID, dict[str, ExploreField]] | None = None,
 ) -> StatisticsResponse:
     journal_timezone = ZoneInfo(log.settings["timezone"])
     if not request.widgets:
@@ -307,7 +336,8 @@ async def query_statistics(
     events = await load_log_events(session, log.id)
     case_attributes: CaseAttributes = {}
     if request.filters.case_attribute is not None or any(
-        isinstance(widget, AttributeWidget) for widget in request.widgets
+        isinstance(widget, AttributeWidget | ExploreWidget)
+        for widget in request.widgets
     ):
         case_attributes = await load_case_attributes(session, log.id)
 
@@ -320,5 +350,6 @@ async def query_statistics(
             request,
             journal_timezone=journal_timezone,
             case_attributes=case_attributes,
+            chart_fields=chart_fields,
         )
     )
