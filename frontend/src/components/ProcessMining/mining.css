@@ -1604,3 +1604,23 @@
   grid-column: 1 / -1;
   flex-wrap: wrap;
 }
+.pm-map-detail-level {
+  position: relative;
+  z-index: 1;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.pm-map-detail-level summary {
+  cursor: pointer;
+}
+.pm-map-detail-level label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 16px;
+}
+.pm-map-minimap {
+  margin-bottom: 56px;
+  width: 130px;
+  height: 85px;
+}

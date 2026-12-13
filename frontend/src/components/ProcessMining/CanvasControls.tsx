@@ -3,9 +3,11 @@ import { FiMinus, FiPlus } from "react-icons/fi"
 
 export function CanvasControls({
   canFit,
+  selectedIds,
   onCommitViewport,
 }: {
   canFit: boolean
+  selectedIds?: string[]
   onCommitViewport?: (viewport: Viewport) => void
 }) {
   const { fitView, getViewport, zoomIn, zoomOut } = useReactFlow()
@@ -28,6 +30,15 @@ export function CanvasControls({
       >
         <FiMinus />
       </button>
+      {selectedIds && (
+        <button type="button" className="pm-btn" onClick={() => void apply(fitView({
+          nodes: selectedIds.map((id) => ({ id })),
+          padding: 0.3,
+          maxZoom: 1.3,
+        }))}>
+          К переходу
+        </button>
+      )}
       <span className="pm-badge">{Math.round(zoom * 100)}%</span>
       <button
         type="button"

@@ -5,6 +5,7 @@ import {
   type EdgeProps,
   Handle,
   MarkerType,
+  MiniMap,
   type Node,
   type NodeProps,
   Position,
@@ -271,6 +272,28 @@ export function ProcessMap({
     }
   }, [focusedRoute, graph.nodes])
 
+  const [activityDetail, setActivityDetail] = useState(100)
+  const [transitionDetail, setTransitionDetail] = useState(100)
+  const visibleGraph = useMemo(() => {
+    const nodeIds = new Set(
+      graph.nodes.slice(0, Math.ceil(graph.nodes.length * activityDetail / 100)).map(({ id }) => id),
+    )
+    for (const id of route?.nodes ?? []) {
+      if (id !== undefined) nodeIds.add(id)
+    }
+    const selected = new Set([selectedEdge?.source, selectedEdge?.target])
+    for (const id of selected) {
+      if (id !== undefined) nodeIds.add(id)
+    }
+    const candidates = graph.edges.filter(({ source, target }) => nodeIds.has(source) && nodeIds.has(target))
+    const maxEdges = Math.ceil(candidates.length * transitionDetail / 100)
+    return {
+      nodes: graph.nodes.filter(({ id }) => nodeIds.has(id)),
+      edges: candidates.filter((edge, index) =>
+        index < maxEdges || edge === selectedEdge || route?.edges.has(edgeId(edge))),
+    }
+  }, [activityDetail, graph, route, selectedEdge, transitionDetail])
+
   const nodes = useMemo<MapNode[]>(() => {
     const positions = new Map(
       layout.children?.map((node) => [
@@ -278,7 +301,7 @@ export function ProcessMap({
         { x: node.x ?? 0, y: node.y ?? 0 },
       ]),
     )
-    return graph.nodes.flatMap((node) => {
+    return visibleGraph.nodes.flatMap((node) => {
       const position = positions.get(node.id)
       return position
         ? [
@@ -302,14 +325,14 @@ export function ProcessMap({
           ]
         : []
     })
-  }, [layout, graph.nodes, comparison, focused, selectedEdge, route])
+  }, [layout, visibleGraph.nodes, comparison, focused, selectedEdge, route])
 
   const edges = useMemo<MapEdge[]>(() => {
     const labels = new Map(graph.nodes.map((node) => [node.id, node.label]))
     const sections = new Map(
       layout.edges?.map((edge) => [edge.id, edge.sections?.[0]]),
     )
-    return graph.edges.flatMap((edge) => {
+    return visibleGraph.edges.flatMap((edge) => {
       const id = edgeId(edge)
       const section = sections.get(id)
       if (!section) return []
@@ -374,7 +397,7 @@ export function ProcessMap({
     })
   }, [
     layout,
-    graph.edges,
+    visibleGraph.edges,
     graph.nodes,
     comparison,
     mode,
@@ -387,6 +410,17 @@ export function ProcessMap({
 
   return (
     <ReactFlowProvider>
+      <details className="pm-map-detail-level">
+        <summary>Детализация · {nodes.length}/{graph.nodes.length} действий · {edges.length}/{graph.edges.length} переходов</summary>
+        <label>
+          Переходы · {transitionDetail}%
+          <input type="range" min={0} max={100} value={transitionDetail} onChange={(event) => setTransitionDetail(event.currentTarget.valueAsNumber)} />
+        </label>
+        <label>
+          Действия · {activityDetail}%
+          <input type="range" min={1} max={100} value={activityDetail} onChange={(event) => setActivityDetail(event.currentTarget.valueAsNumber)} />
+        </label>
+      </details>
       <ReactFlow<MapNode, MapEdge>
         nodes={nodes}
         edges={edges}
@@ -415,7 +449,10 @@ export function ProcessMap({
           setPinned={setPinned}
           setPreview={setPreview}
         />
-        <CanvasControls canFit={nodes.length > 0} />
+        {(nodes.length > 14 || edges.length > 24) && (
+          <MiniMap className="pm-map-minimap" ariaLabel="Мини-карта процесса" pannable zoomable />
+        )}
+        <CanvasControls canFit={nodes.length > 0} selectedIds={selectedEdge ? [selectedEdge.source, selectedEdge.target] : undefined} />
       </ReactFlow>
     </ReactFlowProvider>
   )
