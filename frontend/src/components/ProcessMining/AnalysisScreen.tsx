@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
-import { FiArrowLeft, FiChevronDown } from "react-icons/fi"
+import { useCallback, useEffect, useId, useMemo, useState } from "react"
+import { FiArrowLeft } from "react-icons/fi"
 import {
   type AnalysisFilters,
   LogsService,
@@ -10,6 +10,7 @@ import {
   type VariantItem,
 } from "@/client"
 import UserMenu from "@/components/Common/UserMenu"
+import { AnalysisMenu } from "./AnalysisMenu"
 import { Cases, Timeline } from "./Cases"
 import { GeneralFilters } from "./GeneralFilters"
 import { graphLayoutOptions } from "./graphLayout"
@@ -24,19 +25,32 @@ import {
 } from "./model"
 import { type AppliedVariant, ProcessMap } from "./ProcessMap"
 import { DetailDrawer, Problem } from "./Shared"
+import { StatisticsBoardScreen } from "./statistics/StatisticsBoardScreen"
 import { VariantPanel } from "./VariantPanel"
 
 const VARIANT_PAGE_SIZE = 10
 
-export function AnalysisScreen({ logId }: { logId: string }) {
+export function AnalysisScreen({
+  logId,
+  statisticsOpen,
+  setStatisticsOpen,
+}: {
+  logId: string
+  statisticsOpen: boolean
+  setStatisticsOpen: (open: boolean) => void
+}) {
   const labelId = useId()
   const queryClient = useQueryClient()
-  const [view, setView] = useState<"map" | "cases">("map")
+  const [analysisView, setView] = useState<"map" | "cases">("map")
+  const [statisticsVisited, setStatisticsVisited] = useState(statisticsOpen)
+  const view = statisticsOpen ? "statistics" : analysisView
+  useEffect(() => {
+    if (statisticsOpen) setStatisticsVisited(true)
+  }, [statisticsOpen])
   const [mode, setMode] = useState<"frequency" | "time">("frequency")
   const [filters, setFilters] = useState<AnalysisFilters>({})
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  const [filterVersion, setFilterVersion] = useState(0)
-  const filterButton = useRef<HTMLButtonElement>(null)
+  const [statisticsActions, setStatisticsActions] =
+    useState<HTMLDivElement | null>(null)
   const [panelOpen, setPanelOpen] = useState(true)
   const [variantFilters, setVariantFilters] = useState<VariantFilters>({})
   const [variantPage, setVariantPage] = useState(1)
@@ -164,14 +178,8 @@ export function AnalysisScreen({ logId }: { logId: string }) {
     setPanelOpen(true)
   }, [])
 
-  function closeFilters() {
-    setFiltersOpen(false)
-    filterButton.current?.focus()
-  }
-
   function applyFilters(next: AnalysisFilters) {
     setFilters(next)
-    closeFilters()
     setVariantPage(1)
     setCasePage(1)
     if (view === "cases") setTransitionFilters(undefined)
@@ -193,6 +201,7 @@ export function AnalysisScreen({ logId }: { logId: string }) {
     setTransitionFilters(next ? frame?.filters : undefined)
     setCasePage(1)
     setView("cases")
+    if (statisticsOpen) setStatisticsOpen(false)
   }
 
   return (
@@ -211,7 +220,10 @@ export function AnalysisScreen({ logId }: { logId: string }) {
             type="button"
             className="pm-btn"
             aria-pressed={view === "map"}
-            onClick={() => setView("map")}
+            onClick={() => {
+              setView("map")
+              if (statisticsOpen) setStatisticsOpen(false)
+            }}
           >
             Карта
           </button>
@@ -223,56 +235,42 @@ export function AnalysisScreen({ logId }: { logId: string }) {
           >
             Экземпляры
           </button>
-        </fieldset>
-        <div className="pm-spacer" />
-        <div className="pm-filter-anchor">
           <button
             type="button"
             className="pm-btn"
-            ref={filterButton}
-            aria-expanded={filtersOpen}
-            onKeyDown={(event) => {
-              if (filtersOpen && event.key === "Escape") closeFilters()
-            }}
-            onClick={() => {
-              if (filtersOpen) closeFilters()
-              else {
-                setFilterVersion((version) => version + 1)
-                setFiltersOpen(true)
-              }
-            }}
+            aria-pressed={statisticsOpen}
+            onClick={() => setStatisticsOpen(true)}
           >
-            Фильтры
-            {Object.keys(filters).length > 0 &&
-              ` · ${Object.keys(filters).length}`}{" "}
-            <FiChevronDown />
+            Статистика
           </button>
-          {filtersOpen && (
-            <button
-              type="button"
-              className="pm-filter-dismiss"
-              tabIndex={-1}
-              aria-label="Закрыть общие фильтры"
-              onClick={closeFilters}
-            />
-          )}
-          <div
-            className="pm-filter-content"
-            data-open={filtersOpen}
-            inert={!filtersOpen}
+        </fieldset>
+        <div className="pm-spacer" />
+        {statisticsOpen ? (
+          <div className="pm-stat-header-actions" ref={setStatisticsActions} />
+        ) : (
+          <AnalysisMenu
+            label="Фильтры"
+            panelLabel="Фильтры карты и экземпляров"
+            count={Object.keys(filters).length}
+            footer={
+              updating && showUpdating && view === "map" ? (
+                <output className="pm-map-updating">Обновляем карту…</output>
+              ) : undefined
+            }
           >
-            <GeneralFilters
-              key={filterVersion}
-              close={closeFilters}
-              filters={filters}
-              activities={graph?.nodes.map(({ label }) => label) ?? []}
-              apply={applyFilters}
-            />
-          </div>
-          {updating && showUpdating && view === "map" && (
-            <output className="pm-map-updating">Обновляем карту…</output>
-          )}
-        </div>
+            {(close) => (
+              <GeneralFilters
+                close={close}
+                filters={filters}
+                activities={graph?.nodes.map(({ label }) => label) ?? []}
+                apply={(next) => {
+                  applyFilters(next)
+                  close()
+                }}
+              />
+            )}
+          </AnalysisMenu>
+        )}
         {view === "map" && (
           <button
             type="button"
@@ -454,6 +452,16 @@ export function AnalysisScreen({ logId }: { logId: string }) {
           )}
         </aside>
       </div>
+      {(statisticsVisited || statisticsOpen) && (
+        <div className="pm-stat-view" hidden={!statisticsOpen}>
+          <StatisticsBoardScreen
+            logId={logId}
+            timezone={log.data?.timezone}
+            actionsTarget={statisticsOpen ? statisticsActions : null}
+            activities={graph?.nodes.map(({ label }) => label) ?? []}
+          />
+        </div>
+      )}
       {view === "cases" && (
         <Cases
           logId={logId}

@@ -1,0 +1,76 @@
+import type { CatalogWidget, Layout } from "@/client"
+import type { Widget } from "./state"
+
+export const widgetLabels: Record<
+  Exclude<Widget["type"], "explore">,
+  string
+> = {
+  kpi: "Показатель",
+  case_starts: "Динамика запусков",
+  case_duration_histogram: "Распределение длительности",
+  activity_frequency: "Частота операций",
+  top_variants: "Топ маршрутов",
+  case_attribute: "Разрез по атрибуту",
+}
+
+export const metricLabels = {
+  case_count: "Число экземпляров",
+  event_count: "Число событий",
+  variant_count: "Число маршрутов",
+  median_duration: "Медианная длительность",
+}
+
+export const intervalLabels = {
+  day: "По дням",
+  week: "По неделям",
+  month: "По месяцам",
+}
+
+export function widgetTitle(widget: Widget) {
+  if (widget.type === "explore") return widget.title ?? "Мой график"
+  if (widget.type === "kpi")
+    return metricLabels[widget.params?.metric ?? "case_count"]
+  if (widget.type === "case_attribute") return widget.params.attribute
+  return widgetLabels[widget.type]
+}
+
+export function widgetSubtitle(widget: Widget) {
+  if (widget.type === "case_starts")
+    return intervalLabels[widget.params?.interval ?? "week"]
+  if (widget.type === "activity_frequency") {
+    return metricLabels[widget.params?.measure ?? "event_count"]
+  }
+}
+
+export function newWidget(
+  option: CatalogWidget,
+  layout: Layout,
+): Widget | undefined {
+  const base = { id: crypto.randomUUID(), layout }
+  switch (option.type) {
+    case "kpi":
+      return { ...base, type: option.type, params: { metric: "case_count" } }
+    case "case_starts":
+      return {
+        ...base,
+        type: option.type,
+        display: "bar",
+        params: { interval: "week" },
+      }
+    case "case_duration_histogram":
+      return { ...base, type: option.type, params: { bins: 10 } }
+    case "activity_frequency":
+      return {
+        ...base,
+        type: option.type,
+        params: { limit: 10, measure: "event_count" },
+      }
+    case "top_variants":
+      return { ...base, type: option.type, params: { limit: 10 } }
+    case "case_attribute": {
+      const attribute = option.params?.attribute?.values?.[0]
+      if (attribute)
+        return { ...base, type: option.type, params: { attribute } }
+    }
+  }
+}

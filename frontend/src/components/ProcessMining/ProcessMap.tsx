@@ -10,13 +10,11 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
-  useReactFlow,
-  useViewport,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import type { ElkEdgeSection, ElkNode } from "elkjs/lib/elk-api.js"
 import { type CSSProperties, useMemo, useState } from "react"
-import { FiMinus, FiPlus } from "react-icons/fi"
+import { CanvasControls } from "./CanvasControls"
 import { nodeHeight, nodeWidth } from "./graphLayout"
 import {
   type Analysis,
@@ -188,47 +186,6 @@ function TransitionEdge({
 
 const nodeTypes = { process: ActivityNode }
 const edgeTypes = { transition: TransitionEdge }
-
-function MapControls() {
-  const { fitView, zoomIn, zoomOut } = useReactFlow()
-  const { zoom } = useViewport()
-  return (
-    <fieldset className="pm-map-controls" aria-label="Масштаб карты">
-      <button
-        type="button"
-        className="pm-icon"
-        aria-label="Уменьшить масштаб"
-        onClick={() => zoomOut()}
-      >
-        <FiMinus />
-      </button>
-      <span className="pm-badge">{Math.round(zoom * 100)}%</span>
-      <button
-        type="button"
-        className="pm-btn"
-        onClick={() =>
-          fitView({
-            padding: 0.22,
-            maxZoom: 1,
-            duration: matchMedia("(prefers-reduced-motion: reduce)").matches
-              ? 0
-              : 220,
-          })
-        }
-      >
-        Вписать граф
-      </button>
-      <button
-        type="button"
-        className="pm-icon"
-        aria-label="Увеличить масштаб"
-        onClick={() => zoomIn()}
-      >
-        <FiPlus />
-      </button>
-    </fieldset>
-  )
-}
 
 function ComparisonLegend({
   comparison,
@@ -441,7 +398,7 @@ export function ProcessMap({
           setPinned={setPinned}
           setPreview={setPreview}
         />
-        <MapControls />
+        <CanvasControls canFit={nodes.length > 0} />
       </ReactFlow>
     </ReactFlowProvider>
   )

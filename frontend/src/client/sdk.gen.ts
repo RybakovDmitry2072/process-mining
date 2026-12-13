@@ -3,7 +3,7 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
+import type { ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
 
 export class ImportsService {
     /**
@@ -314,6 +314,115 @@ export class LogsService {
             query: {
                 case_id: data.caseId
             },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Get Board
+     * @param data The data for the request.
+     * @param data.logId
+     * @returns StatisticsBoard Successful Response
+     * @throws ApiError
+     */
+    public static getBoard(data: LogsGetBoardData): CancelablePromise<LogsGetBoardResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/logs/{log_id}/statistics/board',
+            path: {
+                log_id: data.logId
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Put Board
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.requestBody
+     * @returns StatisticsBoard Successful Response
+     * @throws ApiError
+     */
+    public static putBoard(data: LogsPutBoardData): CancelablePromise<LogsPutBoardResponse> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/api/v1/logs/{log_id}/statistics/board',
+            path: {
+                log_id: data.logId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Get Catalog
+     * @param data The data for the request.
+     * @param data.logId
+     * @returns StatisticsCatalog Successful Response
+     * @throws ApiError
+     */
+    public static getCatalog(data: LogsGetCatalogData): CancelablePromise<LogsGetCatalogResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/logs/{log_id}/statistics/catalog',
+            path: {
+                log_id: data.logId
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Calculate Statistics
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.requestBody
+     * @returns StatisticsResponse Successful Response
+     * @throws ApiError
+     */
+    public static calculateStatistics(data: LogsCalculateStatisticsData): CancelablePromise<LogsCalculateStatisticsResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/logs/{log_id}/statistics/query',
+            path: {
+                log_id: data.logId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Drill Statistics
+     * @param data The data for the request.
+     * @param data.logId
+     * @param data.requestBody
+     * @returns ExploreDrillResponse Successful Response
+     * @throws ApiError
+     */
+    public static drillStatistics(data: LogsDrillStatisticsData): CancelablePromise<LogsDrillStatisticsResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/logs/{log_id}/statistics/drill',
+            path: {
+                log_id: data.logId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
             errors: {
                 422: 'Validation Error'
             }

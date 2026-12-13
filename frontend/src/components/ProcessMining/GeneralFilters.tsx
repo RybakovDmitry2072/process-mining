@@ -6,9 +6,16 @@ interface Props {
   activities: string[]
   apply: (filters: AnalysisFilters) => void
   close: () => void
+  title?: string | null
 }
 
-export function GeneralFilters({ filters, activities, apply, close }: Props) {
+export function GeneralFilters({
+  filters,
+  activities,
+  apply,
+  close,
+  title = "Фильтры карты и экземпляров",
+}: Props) {
   const labelId = useId()
   const [error, setError] = useState("")
   const attribute = filters.case_attribute
@@ -83,7 +90,7 @@ export function GeneralFilters({ filters, activities, apply, close }: Props) {
         })
       }}
     >
-      <h2>Фильтры карты и экземпляров</h2>
+      {title && <h2>{title}</h2>}
       <fieldset>
         <legend>Дата первого события</legend>
         <div className="pm-field-pair">
