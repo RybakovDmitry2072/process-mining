@@ -204,12 +204,18 @@ def test_migration_creates_schema_on_empty_database(tmp_path):
             "event_logs",
             "cases",
             "events",
+            "log_statistics_boards",
             "alembic_version",
         } <= tables
         keys = db.execute("PRAGMA foreign_key_list(import_drafts)").fetchall()
         assert any(row[2:5] == ("users", "owner_id", "id") for row in keys)
         keys = db.execute("PRAGMA foreign_key_list(events)").fetchall()
         assert any(row[2:5] == ("cases", "case_ref", "id") for row in keys)
+        keys = db.execute("PRAGMA foreign_key_list(log_statistics_boards)").fetchall()
+        assert any(
+            row[2:5] == ("event_logs", "log_id", "id") and row[6] == "CASCADE"
+            for row in keys
+        )
 
 
 def upload_csv(client, headers, content):
@@ -1094,6 +1100,17 @@ def test_log_endpoints_require_access_to_journal(api, auth, log_url):
         assert foreign_log.json() == missing_log.json()
         assert foreign_log.json()["code"] == "not_found"
 
+    for method, suffix, body in (
+        ("GET", "board", None),
+        ("GET", "catalog", None),
+        ("PUT", "board", {"revision": 0}),
+        ("POST", "query", {"widgets": []}),
+    ):
+        url = f"{log_url}/statistics/{suffix}"
+        assert client.request(method, url, json=body).status_code == 401
+        response = client.request(method, url, headers=other_user, json=body)
+        assert response.status_code == 404, response.text
+
 
 def test_preview_and_commit_store_rich_journal(api, auth):
     client, engine = api
@@ -1483,3 +1500,189 @@ def test_import_job_progress_and_atomic_result(api, auth, monkeypatch, outcome):
         ).status_code
         == 404
     )
+
+
+def test_statistics_board_round_trip_preserves_layout(api, auth, log_url):
+    client, _ = api
+    headers, _ = auth
+    board_url = f"{log_url}/statistics/board"
+    initial = client.get(board_url, headers=headers)
+    assert initial.status_code == 200
+    assert initial.json()["revision"] == 0
+    assert initial.json()["widgets"] == []
+
+    widgets = [
+        {
+            "id": str(uuid4()),
+            "type": "case_starts",
+            "params": {"interval": interval},
+            "display": display,
+            "layout": {"x": x, "y": -10, "width": 480, "height": 280},
+        }
+        for interval, display, x in (("day", "line", 40), ("week", "bar", 560))
+    ]
+    board = {
+        "revision": 0,
+        "widgets": widgets,
+        "filters": {"date_from": "2026-12-11"},
+        "viewport": {"x": 80, "y": 25, "zoom": 1.25},
+    }
+    created = client.put(board_url, headers=headers, json=board)
+    assert created.status_code == 200, created.text
+    assert created.json()["revision"] == 1
+    assert created.json()["widgets"] == widgets
+    assert created.json()["viewport"] == board["viewport"]
+    assert created.json()["filters"]["date_from"] == "2026-12-11"
+
+    moved = created.json()
+    moved["widgets"][0]["layout"]["x"] = 120
+    saved = client.put(board_url, headers=headers, json=moved)
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == {**moved, "revision": 2}
+
+    stale = client.put(board_url, headers=headers, json=moved)
+    assert stale.status_code == 409
+    assert client.get(board_url, headers=headers).json() == saved.json()
+
+    invalid = {**saved.json(), "widgets": [{**widgets[0], "display": "number"}]}
+    assert client.put(board_url, headers=headers, json=invalid).status_code == 422
+
+
+@pytest.mark.parametrize("revision", [0, 1])
+def test_statistics_board_concurrent_saves(api, auth, log_url, revision):
+    client, _ = api
+    headers, _ = auth
+    board_url = f"{log_url}/statistics/board"
+    if revision:
+        initial = client.put(board_url, headers=headers, json={"revision": 0})
+        assert initial.status_code == 200, initial.text
+
+    barrier = Barrier(2)
+
+    def save(x):
+        barrier.wait(timeout=5)
+        return client.put(
+            board_url,
+            headers=headers,
+            json={"revision": revision, "viewport": {"x": x}},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(save, [100, 200]))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    saved = next(result.json() for result in results if result.is_success)
+    assert saved["revision"] == revision + 1
+    assert client.get(board_url, headers=headers).json() == saved
+
+
+def test_statistics_calculates_cards_on_the_journal_slice(api, auth):
+    client, _ = api
+    headers, _ = auth
+    csv = (
+        b"Case,Activity,Time,Department,Empty\n"
+        b"001,Created,2026-12-10T20:00:00Z,Sales,\n"
+        b"001,Created,2026-12-10T20:30:00Z,Sales,\n"
+        b"002,Created,2026-12-12T22:00:00Z,,\n"
+        b"002,Paid,2026-12-12T23:00:00Z,,\n"
+        b"003,Created,2026-12-12T23:00:00Z,Support,\n"
+    )
+    draft_url = upload_csv(client, headers, csv)
+    committed = client.post(
+        f"{draft_url}/commit",
+        headers=headers,
+        json={
+            **BASIC_REQUEST,
+            "mapping": {**BASIC_REQUEST["mapping"], "case_attributes": [3, 4]},
+            "timezone": "Europe/Moscow",
+        },
+    )
+    assert committed.status_code == 201, committed.text
+    log_url = f"{API}/logs/{committed.json()['log_id']}"
+    endpoint = f"{log_url}/statistics"
+
+    catalog = client.get(f"{endpoint}/catalog", headers=headers)
+    assert catalog.json()["case_attributes"] == ["Department", "Empty"]
+    charts = [
+        ("kpi", {"metric": "case_count"}),
+        ("kpi", {"metric": "event_count"}),
+        ("kpi", {"metric": "variant_count"}),
+        ("kpi", {"metric": "median_duration"}),
+        ("case_starts", {"interval": "day"}),
+        ("case_starts", {"interval": "week"}),
+        ("case_duration_histogram", {"bins": 2}),
+        ("activity_frequency", {"measure": "case_count", "limit": 1}),
+        ("top_variants", {"limit": 1}),
+        ("case_attribute", {"attribute": "Department"}),
+        ("case_attribute", {"attribute": "Empty"}),
+    ]
+    widgets = [
+        {"id": str(uuid4()), "type": kind, "params": params} for kind, params in charts
+    ]
+    response = client.post(
+        f"{endpoint}/query", headers=headers, json={"widgets": widgets}
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["timezone"] == "Europe/Moscow"
+    assert [item["id"] for item in result["widgets"]] == [
+        widget["id"] for widget in widgets
+    ]
+    data = [item["data"] for item in result["widgets"]]
+    summary = client.post(f"{log_url}/analysis", headers=headers).json()["summary"]
+    assert [item["value"] for item in data[:3]] == [
+        summary["case_count"],
+        summary["event_count"],
+        summary["variant_count"],
+    ]
+    assert data[3] == {"metric": "median_duration", "value": 1800, "unit": "seconds"}
+    assert data[4]["points"] == [
+        {"period_start": "2026-12-10", "case_count": 1},
+        {"period_start": "2026-12-11", "case_count": 0},
+        {"period_start": "2026-12-12", "case_count": 0},
+        {"period_start": "2026-12-13", "case_count": 2},
+    ]
+    assert data[5]["points"] == [{"period_start": "2026-12-07", "case_count": 3}]
+    assert data[6]["bins"] == [
+        {"from_seconds": 0, "to_seconds": 1800, "case_count": 1},
+        {"from_seconds": 1800, "to_seconds": 3600, "case_count": 2},
+    ]
+    assert data[7]["items"] == [
+        {"activity": "Created", "event_count": 4, "case_count": 3}
+    ]
+    assert data[8]["items"][0]["case_share"] == pytest.approx(1 / 3)
+    assert data[9]["items"] == [
+        {"value": "Sales", "case_count": 1},
+        {"value": "Support", "case_count": 1},
+        {"value": None, "case_count": 1},
+    ]
+    assert data[10]["items"] == [{"value": None, "case_count": 3}]
+
+    for filters, expected in (
+        ({"date_from": "2026-12-13"}, [2, 3, 2]),
+        ({"activity": "Unknown"}, [0, 0, 0]),
+    ):
+        query = {"filters": filters, "widgets": widgets}
+        filtered = client.post(f"{endpoint}/query", headers=headers, json=query)
+        analysis = client.post(
+            f"{log_url}/analysis", headers=headers, json={"filters": filters}
+        )
+        actual = [widget["data"]["value"] for widget in filtered.json()["widgets"][:3]]
+        assert actual == expected
+        assert actual == [
+            analysis.json()["summary"][key]
+            for key in ("case_count", "event_count", "variant_count")
+        ]
+        if expected[0] == 0:
+            assert filtered.json()["widgets"][3]["data"]["value"] is None
+            assert filtered.json()["widgets"][4]["data"]["points"] == []
+            assert filtered.json()["widgets"][6]["data"]["bins"] == []
+
+    unknown_attribute = {**widgets[-1], "params": {"attribute": "Unknown"}}
+    invalid = client.post(
+        f"{endpoint}/query", headers=headers, json={"widgets": [unknown_attribute]}
+    )
+    assert invalid.status_code == 422
+    duplicate = client.post(
+        f"{endpoint}/query", headers=headers, json={"widgets": [widgets[0]] * 2}
+    )
+    assert duplicate.status_code == 422

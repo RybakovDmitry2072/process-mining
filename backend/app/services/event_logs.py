@@ -113,7 +113,10 @@ async def load_filter_attributes(
 ) -> CaseAttributes:
     if filters.case_attribute is None:
         return {}
+    return await load_case_attributes(session, log_id)
 
+
+async def load_case_attributes(session: AsyncSession, log_id: UUID) -> CaseAttributes:
     rows = await session.exec(
         select(Case.id, Case.attributes).where(Case.log_id == log_id)
     )

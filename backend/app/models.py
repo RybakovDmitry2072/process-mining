@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from pydantic import EmailStr
-from sqlalchemy import JSON, Column, Index, UniqueConstraint
+from sqlalchemy import JSON, Column, DateTime, Index, UniqueConstraint
 from sqlalchemy.orm import declared_attr
 from sqlmodel import Field, SQLModel
 
@@ -78,6 +79,25 @@ class EventLog(Base, table=True):
     event_count: int
     case_count: int
     warnings: list[dict] = Field(sa_column=Column(JSON, nullable=False))
+
+
+class LogStatisticsBoard(Base, table=True):
+    __table_args__ = (
+        UniqueConstraint("log_id", "user_id", name="uq_statistics_boards_log_user"),
+    )
+
+    log_id: uuid.UUID = Field(foreign_key="event_logs.id", ondelete="CASCADE")
+    user_id: uuid.UUID = Field(foreign_key="users.id", ondelete="CASCADE", index=True)
+    revision: int
+    configuration: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_type=DateTime(timezone=True),
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_type=DateTime(timezone=True),
+    )
 
 
 class Case(Base, table=True):
