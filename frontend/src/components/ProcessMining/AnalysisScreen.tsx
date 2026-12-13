@@ -171,6 +171,20 @@ export function AnalysisScreen({
   const source = graph?.nodes.find(({ id }) => id === edge?.source)?.label
   const target = graph?.nodes.find(({ id }) => id === edge?.target)?.label
   const summary = frame?.summary
+  const review = useMemo(
+    () =>
+      graph?.edges
+        .filter((item) => item.case_count >= 3)
+        .sort(
+          (a, b) =>
+            b.median_interval_seconds - a.median_interval_seconds ||
+            b.case_count - a.case_count ||
+            edgeId(a).localeCompare(edgeId(b)),
+        )[0],
+    [graph],
+  )
+  const reviewSource = graph?.nodes.find(({ id }) => id === review?.source)?.label
+  const reviewTarget = graph?.nodes.find(({ id }) => id === review?.target)?.label
 
   const showEdge = useCallback((item: GraphEdge) => {
     setActiveEdge(edgeId(item))
@@ -317,6 +331,33 @@ export function AnalysisScreen({
               </button>
             </div>
           </div>
+          {review && summary && reviewSource !== undefined && reviewTarget !== undefined ? (
+            <section className="pm-map-review" aria-label="Переход для проверки">
+              <div>
+                <strong>Переход для проверки · {reviewSource} → {reviewTarget}</strong>
+                <div className="pm-hint">
+                  Медиана {duration(review.median_interval_seconds)} ·{" "}
+                  {number(review.occurrence_count)} переходов ·{" "}
+                  {number(review.case_count)} из {number(summary.case_count)} экземпляров
+                </div>
+              </div>
+              <div className="pm-inline">
+                <button type="button" className="pm-btn" onClick={() => showEdge(review)}>
+                  Показать переход
+                </button>
+                <button type="button" className="pm-btn" onClick={() => {
+                  showEdge(review)
+                  openCases({ from_activity: reviewSource, to_activity: reviewTarget })
+                }}>
+                  Открыть экземпляры
+                </button>
+              </div>
+            </section>
+          ) : !!graph?.edges.length && (
+            <p className="pm-map-review pm-hint">
+              В этом срезе ни один переход не встречается в трёх экземплярах.
+            </p>
+          )}
           {analysis.isError && (
             <div className={frame ? "pm-map-update-error" : "pm-map-message"}>
               <Problem

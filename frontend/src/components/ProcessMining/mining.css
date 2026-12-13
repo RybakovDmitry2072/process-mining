@@ -1540,3 +1540,17 @@
     animation: none;
   }
 }
+
+.pm-map-review {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--pm-surface, white);
+}
