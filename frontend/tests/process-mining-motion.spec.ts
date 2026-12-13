@@ -163,7 +163,7 @@ test("keeps the previous graph and camera while filtering and shows the latest t
   }
 })
 
-test("legend toggles a route and highlights shared transitions independently", async ({
+test("compact map selector highlights routes and shared transitions independently", async ({
   page,
 }) => {
   const variants = [
@@ -241,22 +241,21 @@ test("legend toggles a route and highlights shared transitions independently", a
     .getByRole("button", { name: "Показать выбранные сценарии" })
     .click()
 
-  const first = page.getByRole("button", { name: "Сценарий №1", exact: true })
-  const common = page.getByRole("button", { name: "Общие переходы" })
+  const focus = page.getByRole("combobox", { name: "Подсветка" })
   const exclusiveEdge = page
     .getByRole("button", { name: "Переход Проверка → Решение" })
     .locator(".react-flow__edge-path")
   const commonEdge = page
     .getByRole("button", { name: "Переход Регистрация → Проверка" })
     .locator(".react-flow__edge-path")
-  await first.click()
-  await expect(first).toHaveAttribute("aria-pressed", "true")
+  await expect(
+    page.locator(".react-flow").getByRole("combobox", { name: "Подсветка" }),
+  ).toHaveCount(0)
+  await focus.selectOption({ label: "Сценарий №1" })
   await expect(exclusiveEdge).toHaveCSS("opacity", "0.3")
-  await first.click()
-  await expect(first).toHaveAttribute("aria-pressed", "false")
+  await focus.selectOption({ label: "Без подсветки" })
   await expect(exclusiveEdge).toHaveCSS("opacity", "1")
-  await common.click()
-  await expect(common).toHaveAttribute("aria-pressed", "true")
+  await focus.selectOption({ label: "Общие переходы" })
   await expect(commonEdge).toHaveCSS("opacity", "1")
   await expect(exclusiveEdge).toHaveCSS("opacity", "0.3")
 })

@@ -35,17 +35,16 @@ export interface AppliedVariant {
 const routeColors = ["#4c55a9", "#16796e", "#a26527", "#9d4777", "#526d32"]
 const sharedColor = "#6b4c91"
 const normalColor = "#7988aa"
-const sharedFocus = Symbol("shared transitions")
-type LegendFocus = string | typeof sharedFocus
+const sharedFocus = "shared-transitions"
 
-function matchesFocus(ids: string[] | undefined, focus: LegendFocus) {
+function matchesFocus(ids: string[] | undefined, focus: string) {
   return focus === sharedFocus ? (ids?.length ?? 0) > 1 : !!ids?.includes(focus)
 }
 
 function membership(
   ids: string[] | undefined,
   variants: AppliedVariant[],
-  focused?: LegendFocus,
+  focused?: string,
 ) {
   const members = variants.filter(({ id }) => ids?.includes(id))
   const focusIndex = focused
@@ -209,71 +208,6 @@ function TransitionEdge({
 const nodeTypes = { process: ActivityNode }
 const edgeTypes = { transition: TransitionEdge }
 
-function ComparisonLegend({
-  comparison,
-  pinned,
-  canShowShared,
-  setPinned,
-  setPreview,
-}: {
-  comparison: AppliedVariant[]
-  pinned: LegendFocus | undefined
-  canShowShared: boolean
-  setPinned: (focus: LegendFocus | undefined) => void
-  setPreview: (focus: LegendFocus | undefined) => void
-}) {
-  if (!comparison.length) return null
-
-  function toggle(focus: LegendFocus) {
-    setPreview(undefined)
-    setPinned(pinned === focus ? undefined : focus)
-  }
-
-  return (
-    <fieldset
-      className="pm-map-legend nodrag nopan nowheel"
-      aria-label="Принадлежность к сценариям"
-    >
-      {comparison.map((variant, index) => (
-        <button
-          type="button"
-          className="pm-legend-item"
-          key={variant.id}
-          aria-pressed={pinned === variant.id}
-          style={{
-            color: comparison.length <= 5 ? routeColors[index] : undefined,
-          }}
-          onPointerEnter={(event) => {
-            if (event.pointerType === "mouse") setPreview(variant.id)
-          }}
-          onPointerLeave={() => setPreview(undefined)}
-          onClick={() => toggle(variant.id)}
-        >
-          {variant.label
-            ? `Маршрут ${variant.label} · №${variant.number}`
-            : `Сценарий №${variant.number}`}
-        </button>
-      ))}
-      {comparison.length > 1 && (
-        <button
-          type="button"
-          className="pm-legend-item pm-legend-shared"
-          aria-pressed={pinned === sharedFocus}
-          disabled={!canShowShared}
-          title={
-            canShowShared
-              ? "Переходы, которые есть в двух и более выбранных сценариях"
-              : "У выбранных сценариев нет общих переходов"
-          }
-          onClick={() => toggle(sharedFocus)}
-        >
-          Общие переходы
-        </button>
-      )}
-    </fieldset>
-  )
-}
-
 function defaultDetail(count: number, limit: number) {
   return count > limit ? Math.max(1, Math.floor((limit / count) * 100)) : 100
 }
@@ -305,24 +239,20 @@ export function ProcessMap({
   activeEdge,
   showEdge,
 }: Props) {
-  const [pinned, setPinned] = useState<LegendFocus>()
-  const [preview, setPreview] = useState<LegendFocus>()
+  const [mapFocus, setMapFocus] = useState("")
   const canShowShared =
     comparison.length > 1 &&
     graph.edges.some(({ variant_ids }) =>
       matchesFocus(variant_ids, sharedFocus),
     )
-  const validPinned =
-    pinned === sharedFocus
-      ? canShowShared
-        ? pinned
-        : undefined
-      : comparison.some(({ id }) => id === pinned)
-        ? pinned
-        : undefined
   const focused =
-    validPinned ??
-    (comparison.some(({ id }) => id === preview) ? preview : undefined)
+    mapFocus === sharedFocus
+      ? canShowShared
+        ? mapFocus
+        : undefined
+      : comparison.some(({ id }) => id === mapFocus)
+        ? mapFocus
+        : undefined
   const focusedEdges = useMemo(
     () =>
       new Set(
@@ -568,36 +498,61 @@ export function ProcessMap({
 
   return (
     <ReactFlowProvider>
-      <details className="pm-map-detail-level">
-        <summary>
-          Детализация · {nodes.length}/{graph.nodes.length} действий ·{" "}
-          {edges.length}/{graph.edges.length} переходов
-        </summary>
-        <label>
-          Переходы · {transitionDetail}%
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={transitionDetail}
-            onChange={(event) =>
-              setTransitionDetail(event.currentTarget.valueAsNumber)
-            }
-          />
-        </label>
-        <label>
-          Действия · {activityDetail}%
-          <input
-            type="range"
-            min={1}
-            max={100}
-            value={activityDetail}
-            onChange={(event) =>
-              setActivityDetail(event.currentTarget.valueAsNumber)
-            }
-          />
-        </label>
-      </details>
+      <div className="pm-map-options">
+        <details className="pm-map-detail-level">
+          <summary>
+            Детализация · {nodes.length}/{graph.nodes.length} действий ·{" "}
+            {edges.length}/{graph.edges.length} переходов
+          </summary>
+          <label>
+            Переходы · {transitionDetail}%
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={transitionDetail}
+              onChange={(event) =>
+                setTransitionDetail(event.currentTarget.valueAsNumber)
+              }
+            />
+          </label>
+          <label>
+            Действия · {activityDetail}%
+            <input
+              type="range"
+              min={1}
+              max={100}
+              value={activityDetail}
+              onChange={(event) =>
+                setActivityDetail(event.currentTarget.valueAsNumber)
+              }
+            />
+          </label>
+        </details>
+        {comparison.length > 0 && (
+          <label className="pm-map-focus">
+            Подсветка
+            <select
+              value={focused ?? ""}
+              onChange={(event) => setMapFocus(event.currentTarget.value)}
+            >
+              <option value="">Без подсветки</option>
+              {comparison.map(({ id, label, number }) => (
+                <option key={id} value={id}>
+                  {label
+                    ? `Маршрут ${label} · №${number}`
+                    : `Сценарий №${number}`}
+                </option>
+              ))}
+              {comparison.length > 1 && (
+                <option value={sharedFocus} disabled={!canShowShared}>
+                  {canShowShared ? "Общие переходы" : "Нет общих переходов"}
+                </option>
+              )}
+            </select>
+          </label>
+        )}
+      </div>
       <ReactFlow<MapNode, MapEdge>
         nodes={nodes}
         edges={edges}
@@ -620,13 +575,6 @@ export function ProcessMap({
         }}
       >
         <Background color="#dce2ee" gap={22} size={1} />
-        <ComparisonLegend
-          comparison={comparison}
-          pinned={validPinned}
-          canShowShared={canShowShared}
-          setPinned={setPinned}
-          setPreview={setPreview}
-        />
         {(nodes.length > 14 || edges.length > 24) && (
           <MiniMap
             className="pm-map-minimap"

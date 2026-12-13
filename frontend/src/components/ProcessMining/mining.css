@@ -584,8 +584,7 @@
   pointer-events: auto;
 }
 .pm-map-caption,
-.pm-map-stats,
-.pm-map-legend {
+.pm-map-stats {
   background: white;
   border: 1px solid var(--pm-line);
   border-radius: 6px;
@@ -598,8 +597,7 @@
   color: var(--pm-text);
 }
 .pm-map-stats,
-.pm-map-controls,
-.pm-map-legend {
+.pm-map-controls {
   position: absolute;
   z-index: 5;
   display: flex;
@@ -618,20 +616,6 @@
 .pm-map-controls .pm-btn {
   min-height: 31px;
   padding: 4px 8px;
-}
-.pm-map-legend {
-  top: 61px;
-  left: 16px;
-  flex-wrap: wrap;
-  max-width: calc(100% - 32px);
-}
-.pm-legend-shared {
-  color: var(--pm-muted);
-  background: #f4f2f9;
-}
-.pm-legend-shared:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 .pm-map-message {
   position: absolute;
@@ -1107,21 +1091,6 @@
   stroke-dasharray: 11 100;
   pointer-events: none;
 }
-.pm-map-legend {
-  max-height: 92px;
-  overflow: auto;
-}
-.pm-legend-item {
-  padding: 3px 6px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  font-size: 12px;
-  font-weight: 680;
-}
-.pm-legend-item:is(:hover, [aria-pressed="true"]) {
-  background: var(--pm-soft);
-  border-color: currentColor;
-}
 .pm-import-footer > button:last-child {
   min-width: 156px;
 }
@@ -1157,8 +1126,7 @@
     transform: translateY(1px);
   }
   .pm-variant-row,
-  .pm-table tbody tr,
-  .pm-legend-item {
+  .pm-table tbody tr {
     transition:
       background-color var(--pm-motion-ui) var(--pm-ease-ui),
       border-color var(--pm-motion-ui) var(--pm-ease-ui);
@@ -1606,11 +1574,26 @@
   grid-column: 1 / -1;
   flex-wrap: wrap;
 }
-.pm-map-detail-level {
-  position: relative;
-  z-index: 1;
-  padding: 6px 12px;
+.pm-map-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 3px 12px 5px;
   font-size: 13px;
+}
+.pm-map-focus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pm .pm-map-focus select {
+  width: auto;
+  max-width: 180px;
+  min-height: 28px;
+  margin-top: 0;
+  padding: 3px 6px;
 }
 .pm-map-detail-level summary {
   cursor: pointer;
