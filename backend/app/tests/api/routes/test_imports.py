@@ -1721,7 +1721,12 @@ def test_exploration_builds_second_buckets_and_opens_the_same_cases(api, auth):
     assert 10 in metadata["intervals"]
     fields = {item["id"]: item for item in metadata["fields"]}
     assert fields["event.attr.Cost"]["kind"] == "number"
-    assert fields["case.attr.Channel"]["sources"] == ["cases", "events", "transitions"]
+    assert fields["case.attr.Channel"]["sources"] == [
+        "cases",
+        "events",
+        "transitions",
+        "segments",
+    ]
     common = {
         "source": "events",
         "operation": "count",
@@ -1776,6 +1781,43 @@ def test_exploration_builds_second_buckets_and_opens_the_same_cases(api, auth):
         0,
     ]
 
+    histogram = {
+        "source": "cases",
+        "group": {"kind": "bins", "field": "case.duration", "bin_width_seconds": 5},
+        "filters": [{"field": "case.steps", "operator": "gte", "value": 2}],
+    }
+    selected_operations = {
+        **common,
+        "to_at": "2026-12-11T14:20:20+03:00",
+        "filters": [
+            {"field": "event.activity", "operator": "in", "value": ["Paid", "Created"]},
+        ],
+    }
+    custom_widgets = [
+        {"id": str(uuid4()), "type": "explore", "params": params}
+        for params in (histogram, selected_operations)
+    ]
+    custom_result = client.post(
+        f"{url}/query", headers=headers, json={"widgets": custom_widgets}
+    )
+    assert custom_result.status_code == 200, custom_result.text
+    bins, all_operations = [
+        item["data"]["rows"] for item in custom_result.json()["widgets"]
+    ]
+    assert [(row["lower_bound"], row["upper_bound"], row["value"]) for row in bins] == [
+        (5, 10, 1),
+        (10, 15, 1),
+    ]
+    assert [row["value"] for row in all_operations] == [3, 1]
+
+    bin_cases = client.post(
+        f"{url}/drill",
+        headers=headers,
+        json={"chart": histogram, "key": bins[1]["key"]},
+    )
+    assert bin_cases.status_code == 200, bin_cases.text
+    assert bin_cases.json()["items"] == ["002"]
+
     for invalid in (
         {**common, "from_at": "2026-12-11T00:00:00Z"},
         {**common, "group": {"kind": "time", "field": "event.activity", "step": 10}},
@@ -1796,9 +1838,11 @@ def test_exploration_builds_second_buckets_and_opens_the_same_cases(api, auth):
             "revision": 0,
             "widgets": [
                 {
-                    **widgets[0],
-                    "title": "Оплаты каждые 10 секунд",
-                    "display": "line",
+                    **custom_widgets[0],
+                    "title": "Длительность экземпляров",
+                    "display": "histogram",
+                    "duration_unit": "minute",
+                    "count_tick_step": 2,
                     "layout": {"x": 0, "y": 0, "width": 450, "height": 300},
                 }
             ],
@@ -1806,6 +1850,92 @@ def test_exploration_builds_second_buckets_and_opens_the_same_cases(api, auth):
     )
     assert board.status_code == 200, board.text
     assert client.get(f"{url}/board", headers=headers).json() == board.json()
+
+
+def test_route_segment_uses_first_start_and_nearest_following_end(api, auth):
+    client, _ = api
+    headers, _ = auth
+    draft = upload_csv(
+        client,
+        headers,
+        b"Case,Activity,Time\n"
+        b"001,B,2026-12-11T09:00:00Z\n"
+        b"001,A,2026-12-11T09:10:00Z\n"
+        b"001,X,2026-12-11T09:11:00Z\n"
+        b"001,A,2026-12-11T09:12:00Z\n"
+        b"001,B,2026-12-11T09:15:00Z\n"
+        b"001,B,2026-12-11T09:20:00Z\n"
+        b"002,A,2026-12-11T10:00:00Z\n"
+        b"002,B,2026-12-11T10:01:00Z\n"
+        b"003,A,2026-12-11T11:00:00Z\n"
+        b"003,X,2026-12-11T11:05:00Z\n"
+        b"004,B,2026-12-11T11:10:00Z\n"
+        b"004,A,2026-12-11T11:15:00Z\n",
+    )
+    committed = client.post(f"{draft}/commit", headers=headers, json=BASIC_REQUEST)
+    assert committed.status_code == 201, committed.text
+    url = f"{API}/logs/{committed.json()['log_id']}/statistics"
+    segment = {"from_activity": "A", "to_activity": "B"}
+    histogram = {
+        "source": "segments",
+        "route_segment": segment,
+        "group": {"kind": "bins", "field": "segment.duration", "bin_width_seconds": 60},
+    }
+    repeated = {
+        "source": "segments",
+        "route_segment": {"from_activity": "A", "to_activity": "A"},
+        "operation": "median",
+        "field": "segment.duration",
+    }
+    widgets = [
+        {"id": str(uuid4()), "type": "explore", "params": params}
+        for params in (histogram, repeated)
+    ]
+    response = client.post(f"{url}/query", headers=headers, json={"widgets": widgets})
+    assert response.status_code == 200, response.text
+    distribution, repeat = [widget["data"] for widget in response.json()["widgets"]]
+    bins = distribution["rows"]
+    assert [(row["lower_bound"], row["value"]) for row in bins if row["value"]] == [
+        (60, 1),
+        (300, 1),
+    ]
+    assert repeat["unit"] == "seconds"
+    assert repeat["rows"][0]["value"] == 120
+    assert repeat["rows"][0]["case_count"] == 1
+
+    details = client.post(
+        f"{url}/drill",
+        headers=headers,
+        json={"chart": histogram, "key": bins[-1]["key"]},
+    )
+    assert details.status_code == 200, details.text
+    assert details.json()["items"] == ["001"]
+
+    board = client.put(
+        f"{url}/board",
+        headers=headers,
+        json={
+            "revision": 0,
+            "widgets": [
+                {
+                    **widgets[0],
+                    "display": "histogram",
+                    "layout": {"x": 0, "y": 0, "width": 450, "height": 300},
+                }
+            ],
+        },
+    )
+    assert board.status_code == 200, board.text
+    saved = client.get(f"{url}/board", headers=headers)
+    assert saved.json()["widgets"][0]["params"]["route_segment"] == segment
+
+    invalid = {**widgets[0], "params": {**histogram, "route_segment": None}}
+    assert (
+        client.post(
+            f"{url}/query", headers=headers, json={"widgets": [invalid]}
+        ).status_code
+        == 422
+    )
 
 
 def test_exploration_distinguishes_the_repeated_hour_in_the_journal_timezone(api, auth):

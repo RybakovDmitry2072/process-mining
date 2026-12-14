@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.api.schemas.exploration import (
+    DurationUnit,
     ExploreCatalog,
     ExploreDisplay,
     ExploreResult,
@@ -148,6 +149,10 @@ class BoardAttributeWidget(AttributeWidget, WidgetPlacement):
 class BoardExploreWidget(ExploreWidget, WidgetPlacement):
     display: ExploreDisplay
     title: str = Field(default="Мой график", min_length=1, max_length=120)
+    duration_unit: DurationUnit = "auto"
+    count_tick_step: int | None = Field(
+        default=None, strict=True, ge=1, le=1_000_000_000
+    )
 
     @model_validator(mode="after")
     def validate_display(self) -> "BoardExploreWidget":
@@ -156,10 +161,14 @@ class BoardExploreWidget(ExploreWidget, WidgetPlacement):
             raise ValueError("Для числа группировка не нужна.")
         if self.display == "line" and (group is None or group.kind != "time"):
             raise ValueError("Для линии нужна группировка по времени.")
-        if (self.display == "histogram") != (
-            group is not None and group.kind == "bins"
+        if self.display == "histogram" and (group is None or group.kind != "bins"):
+            raise ValueError("Для гистограммы нужна группировка по интервалам.")
+        if (
+            group
+            and group.kind == "bins"
+            and self.display not in {"histogram", "table"}
         ):
-            raise ValueError("Интервалы значений используются только для гистограммы.")
+            raise ValueError("Интервалы значений доступны для гистограммы и таблицы.")
         if self.display in {"bar", "horizontal_bar"} and group is None:
             raise ValueError("Для столбцов выбери группировку.")
         return self

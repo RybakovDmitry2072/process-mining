@@ -162,14 +162,23 @@ def _collect_totals(
     )
 
     totals = _StatisticsTotals(starts=starts, attributes=attributes)
-    charts_by_source: dict[ExploreSource, list[ChartCalculation]] = {}
+    charts_by_source: dict[
+        tuple[ExploreSource, str | None, str | None], list[ChartCalculation]
+    ] = {}
     for chart in charts.values():
-        charts_by_source.setdefault(chart.params.source, []).append(chart)
+        segment = chart.params.route_segment
+        key = (
+            (chart.params.source, segment.from_activity, segment.to_activity)
+            if segment
+            else (chart.params.source, None, None)
+        )
+        charts_by_source.setdefault(key, []).append(chart)
 
     for trace, case_events in cases:
         case_ref = case_events[0].case_ref
-        for source, calculations in charts_by_source.items():
-            for record in records(trace, case_events, source):
+        for calculations in charts_by_source.values():
+            spec = calculations[0].params
+            for record in records(trace, case_events, spec.source, spec.route_segment):
                 for calculation in calculations:
                     calculation.add(case_ref, record)
         totals.case_count += 1

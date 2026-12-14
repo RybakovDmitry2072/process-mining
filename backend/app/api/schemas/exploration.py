@@ -4,16 +4,25 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from app.api.schemas.imports_drafts import CellValue
-from app.api.schemas.logs import FilteredLogRequest
+from app.api.schemas.logs import FilteredLogRequest, NonBlankString
 
-ExploreSource = Literal["cases", "events", "transitions"]
+ExploreSource = Literal["cases", "events", "transitions", "segments"]
 ExploreDisplay = Literal[
     "number", "line", "bar", "horizontal_bar", "histogram", "table"
 ]
-ExploreOperator = Literal["eq", "neq", "contains", "gte", "lte", "missing"]
+ExploreOperator = Literal["eq", "neq", "contains", "in", "gte", "lte", "missing"]
 ExploreOperation = Literal[
-    "count", "distinct_cases", "sum", "mean", "median", "p90", "case_rate"
+    "count",
+    "distinct_cases",
+    "distinct_routes",
+    "sum",
+    "mean",
+    "median",
+    "p90",
+    "case_rate",
 ]
+DurationUnit = Literal["auto", "second", "minute", "hour", "day"]
+MAX_EXPLORE_BINS = 50
 ExploreStep = Literal[
     1,
     5,
@@ -21,7 +30,9 @@ ExploreStep = Literal[
     15,
     30,
     60,
+    120,
     300,
+    600,
     900,
     1800,
     3600,
@@ -58,24 +69,35 @@ class ExploreCatalog(ExploreModel):
 class ExploreFilter(ExploreModel):
     field: Name
     operator: ExploreOperator
-    value: CellValue = None
+    value: CellValue | Annotated[list[str], Field(min_length=1, max_length=50)] = None
 
 
 class ExploreGroup(ExploreModel):
     kind: Literal["category", "time", "bins"]
     field: Name
     step: ExploreStep | None = None
-    bins: int = Field(default=10, ge=1, le=50)
+    bins: int = Field(default=10, ge=1, le=MAX_EXPLORE_BINS)
+    bin_width_seconds: int | None = Field(
+        default=None, strict=True, ge=1, le=3_153_600_000
+    )
 
     @model_validator(mode="after")
     def check_step(self) -> "ExploreGroup":
         if (self.kind == "time") != (self.step is not None):
             raise ValueError("Шаг обязателен только для группировки по времени.")
+        if self.bin_width_seconds is not None and self.kind != "bins":
+            raise ValueError("Ширина интервала доступна только для гистограммы.")
         return self
+
+
+class RouteSegment(ExploreModel):
+    from_activity: NonBlankString
+    to_activity: NonBlankString
 
 
 class ExploreParams(ExploreModel):
     source: ExploreSource = "cases"
+    route_segment: RouteSegment | None = None
     operation: ExploreOperation = "count"
     field: Name | None = None
     group: ExploreGroup | None = None
@@ -88,6 +110,10 @@ class ExploreParams(ExploreModel):
 
     @model_validator(mode="after")
     def check_calculation(self) -> "ExploreParams":
+        if (self.source == "segments") != (self.route_segment is not None):
+            raise ValueError(
+                "Для участка маршрута выбери начальную и конечную операции."
+            )
         numeric = self.operation in {"sum", "mean", "median", "p90"}
         if numeric != (self.field is not None):
             raise ValueError("Числовое поле обязательно для выбранного расчёта.")

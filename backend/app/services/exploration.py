@@ -16,6 +16,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.schemas.exploration import (
+    MAX_EXPLORE_BINS,
     ExploreData,
     ExploreDrillRequest,
     ExploreDrillResponse,
@@ -26,6 +27,7 @@ from app.api.schemas.exploration import (
     ExploreRow,
     ExploreSource,
     ExploreStep,
+    RouteSegment,
 )
 from app.api.schemas.imports_drafts import CellValue
 from app.core.workers import run_heavy_work
@@ -46,7 +48,8 @@ from app.services.process_analysis import (
 MAX_POINTS = 2000
 UTC = timezone.utc
 RowValue = CellValue | datetime | tuple[str, ...]
-PreparedFilter = tuple[ExploreField, ExploreFilter, RowValue]
+FilterValue = RowValue | frozenset[str]
+PreparedFilter = tuple[ExploreField, ExploreFilter, FilterValue]
 
 
 def utc(timestamp: datetime) -> datetime:
@@ -56,7 +59,10 @@ def utc(timestamp: datetime) -> datetime:
 
 
 def records(
-    trace: CaseTrace, events: list[Event], source: ExploreSource
+    trace: CaseTrace,
+    events: list[Event],
+    source: ExploreSource,
+    route_segment: RouteSegment | None = None,
 ) -> Iterator[dict[str, RowValue]]:
     case = {
         "case.start": utc(trace.first_event_at),
@@ -64,6 +70,7 @@ def records(
         "case.duration": trace.observed_duration_seconds,
         "case.activity": trace.activities,
         "case.route": " → ".join(trace.activities),
+        "case.steps": len(trace.activities),
         **{f"case.attr.{name}": value for name, value in trace.attributes.items()},
     }
     if source == "cases":
@@ -87,7 +94,7 @@ def records(
                     for name, value in event.attributes.items()
                 },
             }
-    else:
+    elif source == "transitions":
         for previous, current in pairwise(events):
             timestamp = utc(current.occurred_at)
             yield {
@@ -100,6 +107,21 @@ def records(
                     timestamp - utc(previous.occurred_at)
                 ).total_seconds(),
             }
+    elif route_segment is not None:
+        start = None
+        for event in events:
+            if start is None:
+                if event.activity == route_segment.from_activity:
+                    start = utc(event.occurred_at)
+            elif event.activity == route_segment.to_activity:
+                end = utc(event.occurred_at)
+                yield {
+                    **case,
+                    "segment.start": start,
+                    "segment.end": end,
+                    "segment.duration": (end - start).total_seconds(),
+                }
+                return
 
 
 def measure_value(record: dict[str, RowValue], spec: ExploreField) -> RowValue:
@@ -109,7 +131,7 @@ def measure_value(record: dict[str, RowValue], spec: ExploreField) -> RowValue:
     return value
 
 
-def matches(actual: RowValue, condition: ExploreFilter, expected: RowValue) -> bool:
+def matches(actual: RowValue, condition: ExploreFilter, expected: FilterValue) -> bool:
     match condition.operator:
         case "missing":
             return actual is None
@@ -121,6 +143,12 @@ def matches(actual: RowValue, condition: ExploreFilter, expected: RowValue) -> b
                 or (
                     isinstance(actual, str) and expected.casefold() in actual.casefold()
                 )
+            )
+        case "in":
+            return (
+                isinstance(actual, str)
+                and isinstance(expected, frozenset)
+                and actual in expected
             )
         case "eq" | "neq":
             equal = actual == expected and isinstance(actual, bool) == isinstance(
@@ -181,6 +209,7 @@ class Sample:
     cases: set[UUID] = field(default_factory=set)
     hits: set[UUID] = field(default_factory=set)
     values: list[float] = field(default_factory=list)
+    routes: set[tuple[str, ...]] = field(default_factory=set)
 
     def add(
         self, case_ref: UUID, value: float | None = None, hit: bool = False
@@ -216,6 +245,7 @@ class ChartCalculation:
                 "cases": "case.start",
                 "events": "event.time",
                 "transitions": "transition.time",
+                "segments": "segment.start",
             }[params.source]
         )
 
@@ -223,9 +253,14 @@ class ChartCalculation:
         result: list[PreparedFilter] = []
         for condition in conditions:
             spec = self.fields[condition.field]
-            expected: RowValue = condition.value
-            if spec.kind == "datetime" and isinstance(expected, str):
-                expected = utc(parse_timestamp(expected))
+            value = condition.value
+            expected: FilterValue
+            if isinstance(value, list):
+                expected = frozenset(value)
+            elif spec.kind == "datetime" and isinstance(value, str):
+                expected = utc(parse_timestamp(value))
+            else:
+                expected = value
             result.append((spec, condition, expected))
         return result
 
@@ -263,7 +298,12 @@ class ChartCalculation:
             key = group_key
 
         hit = bool(self.numerator) and _matches_filters(record, self.numerator)
-        self.samples[key].add(case_ref, numeric, hit)
+        sample = self.samples[key]
+        sample.add(case_ref, numeric, hit)
+        if spec.operation == "distinct_routes":
+            route = record["case.activity"]
+            if isinstance(route, tuple):
+                sample.routes.add(route)
 
     def _group_key(
         self, group: ExploreGroup, value: RowValue, record: dict[str, RowValue]
@@ -291,6 +331,8 @@ class ChartCalculation:
             value = sample.count
         elif operation == "distinct_cases":
             value = len(sample.cases)
+        elif operation == "distinct_routes":
+            value = len(sample.routes)
         elif operation == "case_rate":
             value = len(sample.hits) / len(sample.cases) if sample.cases else None
         elif not sample.values:
@@ -349,22 +391,34 @@ class ChartCalculation:
                 "Слишком много интервалов. Сузь период или увеличь шаг."
             )
 
-    def histogram_rows(self, count: int) -> Iterator[tuple[ExploreRow, Sample]]:
+    def histogram_rows(
+        self, group: ExploreGroup
+    ) -> Iterator[tuple[ExploreRow, Sample]]:
         if not self.binned:
             return
         low = min(value for value, _ in self.binned)
         high = max(value for value, _ in self.binned)
-        width = (high - low) / count
-        bounds = sorted(
-            {
-                low + width * index
-                for index in range(count)
-                if low + width * index < high
-            }
-            | {high}
-        )
-        if len(bounds) == 1:
-            bounds.append(high)
+        bounds: list[float]
+        if fixed_width := group.bin_width_seconds:
+            first = floor(low / fixed_width)
+            last = floor(high / fixed_width)
+            if last - first + 1 > MAX_EXPLORE_BINS:
+                raise InvalidExploration(
+                    "В гистограмме больше 50 интервалов. Увеличь ширину интервала или сузь выборку."
+                )
+            bounds = [index * fixed_width for index in range(first, last + 2)]
+        else:
+            width = (high - low) / group.bins
+            bounds = sorted(
+                {
+                    low + width * index
+                    for index in range(group.bins)
+                    if low + width * index < high
+                }
+                | {high}
+            )
+            if len(bounds) == 1:
+                bounds.append(high)
         samples = [Sample() for _ in bounds[1:]]
         for value, case_ref in self.binned:
             index = min(bisect_right(bounds, value) - 1, len(samples) - 1)
@@ -383,7 +437,7 @@ class ChartCalculation:
         elif group.step is not None:
             self.calculated = list(self.time_rows(group.step))
         elif group.kind == "bins":
-            self.calculated = list(self.histogram_rows(group.bins))
+            self.calculated = list(self.histogram_rows(group))
         else:
             self.calculated = self._category_rows()
         unit = "count"
@@ -430,7 +484,9 @@ def drill_case_ids(
         journal_timezone=zone,
         case_attributes=attributes,
     ):
-        for record in records(trace, case_events, request.chart.source):
+        for record in records(
+            trace, case_events, request.chart.source, request.chart.route_segment
+        ):
             calculation.add(case_events[0].case_ref, record)
     calculation.result()
     return next(

@@ -21,7 +21,7 @@ from app.core.workers import run_heavy_work
 from app.models import EventLog, ImportDraft
 from app.services.import_preview import open_import_rows
 
-ALL_SOURCES: list[ExploreSource] = ["cases", "events", "transitions"]
+ALL_SOURCES: list[ExploreSource] = ["cases", "events", "transitions", "segments"]
 
 
 class InvalidExploration(ValueError):
@@ -40,7 +40,7 @@ def field(
     if kind in {"number", "datetime"}:
         operators.extend(["gte", "lte"])
     if kind == "text":
-        operators.append("contains")
+        operators.extend(["contains", "in"])
     if kind == "activity_list":
         operators = ["contains"]
     return ExploreField(
@@ -61,6 +61,7 @@ BUILTIN_FIELDS = [
     ),
     field("case.activity", "Экземпляр содержит операцию", "activity_list", ALL_SOURCES),
     field("case.route", "Маршрут", "text", ALL_SOURCES),
+    field("case.steps", "Количество шагов экземпляра", "number", ALL_SOURCES),
     field("event.time", "Время события", "datetime", ["events"]),
     field("event.activity", "Операция события", "text", ["events"]),
     field(
@@ -75,6 +76,15 @@ BUILTIN_FIELDS = [
         "Интервал между событиями",
         "number",
         ["transitions"],
+        duration=True,
+    ),
+    field("segment.start", "Начало участка", "datetime", ["segments"]),
+    field("segment.end", "Конец участка", "datetime", ["segments"]),
+    field(
+        "segment.duration",
+        "Длительность участка",
+        "number",
+        ["segments"],
         duration=True,
     ),
 ]
@@ -158,6 +168,10 @@ def validate_filter(condition: ExploreFilter, spec: ExploreField) -> None:
         if value is not None:
             raise InvalidExploration("Для проверки пропуска значение не требуется.")
         return
+    if condition.operator == "in":
+        if not isinstance(value, list) or any(not item.strip() for item in value):
+            raise InvalidExploration("Укажи хотя бы одно непустое значение.")
+        return
     if spec.kind == "number" and type(value) not in {int, float}:
         raise InvalidExploration(f"Поле «{spec.label}» требует число.")
     if spec.kind == "boolean" and not isinstance(value, bool):
@@ -192,6 +206,10 @@ def explore_fields(
         }
         if kind not in allowed[params.group.kind]:
             raise InvalidExploration("Выбранное поле не подходит для группировки.")
+        if params.group.bin_width_seconds and not fields[params.group.field].duration:
+            raise InvalidExploration(
+                "Фиксированная ширина в секундах доступна для полей длительности."
+            )
     for condition in [*params.filters, *params.numerator]:
         validate_filter(condition, fields[condition.field])
     return fields
