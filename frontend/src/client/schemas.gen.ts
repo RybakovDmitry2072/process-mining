@@ -1416,6 +1416,16 @@ export const ExploreGroupSchema = {
             ],
             title: 'Step'
         },
+        interval: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/ExploreInterval'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         bins: {
             type: 'integer',
             maximum: 50,
@@ -1441,6 +1451,26 @@ export const ExploreGroupSchema = {
     type: 'object',
     required: ['kind', 'field'],
     title: 'ExploreGroup'
+} as const;
+
+export const ExploreIntervalSchema = {
+    properties: {
+        amount: {
+            type: 'number',
+            maximum: 3153600000,
+            exclusiveMinimum: 0,
+            title: 'Amount'
+        },
+        unit: {
+            type: 'string',
+            enum: ['second', 'minute', 'hour', 'day', 'week', 'month'],
+            title: 'Unit'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['amount', 'unit'],
+    title: 'ExploreInterval'
 } as const;
 
 export const ExploreParamsSchema = {
@@ -1505,6 +1535,19 @@ export const ExploreParamsSchema = {
             type: 'array',
             maxItems: 16,
             title: 'Numerator'
+        },
+        period_field: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 500,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Period Field'
         },
         from_at: {
             anyOf: [

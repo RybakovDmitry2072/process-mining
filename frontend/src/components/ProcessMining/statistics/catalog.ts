@@ -1,5 +1,5 @@
 import type { CatalogWidget, Layout } from "@/client"
-import { stepLabel } from "./format"
+import { groupInterval, intervalLabel } from "./interval"
 import type { Widget } from "./state"
 
 export const widgetLabels: Record<
@@ -54,7 +54,8 @@ export function widgetSubtitle(widget: Widget, timezone = "UTC") {
       group,
       route_segment: segment,
     } = widget.params
-    const step = group?.step == null ? "" : `Шаг ${stepLabel(group.step)}`
+    const interval = group?.kind === "time" ? groupInterval(group) : undefined
+    const step = interval ? `Шаг ${intervalLabel(interval)}` : ""
     const route = segment
       ? `${segment.from_activity} → ${segment.to_activity}`
       : ""

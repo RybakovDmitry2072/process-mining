@@ -371,6 +371,13 @@
   border: 1px solid var(--pm-line);
   border-radius: 8px;
   padding: 10px;
+  min-inline-size: 0;
+}
+.pm-explore-appearance > summary {
+  cursor: pointer;
+}
+.pm-explore-appearance .pm-field {
+  margin-block-start: 8px;
 }
 .pm-explore-conditions legend {
   margin-inline: 5px;

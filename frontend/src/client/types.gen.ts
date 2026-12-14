@@ -303,11 +303,19 @@ export type ExploreGroup = {
     kind: 'category' | 'time' | 'bins';
     field: string;
     step?: (1 | 5 | 10 | 15 | 30 | 60 | 120 | 300 | 600 | 900 | 1800 | 3600 | 10800 | 21600 | 43200 | 'day' | 'week' | 'month' | null);
+    interval?: (ExploreInterval | null);
     bins?: number;
     bin_width_seconds?: (number | null);
 };
 
 export type kind2 = 'category' | 'time' | 'bins';
+
+export type ExploreInterval = {
+    amount: number;
+    unit: 'second' | 'minute' | 'hour' | 'day' | 'week' | 'month';
+};
+
+export type unit2 = 'second' | 'minute' | 'hour' | 'day' | 'week' | 'month';
 
 export type ExploreParams = {
     source?: 'cases' | 'events' | 'transitions' | 'segments';
@@ -317,6 +325,7 @@ export type ExploreParams = {
     group?: (ExploreGroup | null);
     filters?: Array<ExploreFilter>;
     numerator?: Array<ExploreFilter>;
+    period_field?: (string | null);
     from_at?: (string | null);
     to_at?: (string | null);
     limit?: number;
@@ -477,7 +486,7 @@ export type KPIData = {
 
 export type metric = 'case_count' | 'event_count' | 'variant_count' | 'median_duration';
 
-export type unit2 = 'count' | 'seconds';
+export type unit3 = 'count' | 'seconds';
 
 export type KPIParams = {
     metric?: 'case_count' | 'event_count' | 'variant_count' | 'median_duration';

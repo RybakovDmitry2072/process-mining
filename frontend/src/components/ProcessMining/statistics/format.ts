@@ -1,20 +1,17 @@
-import type { BoardExploreWidget, ExploreGroup } from "@/client"
+import type { BoardExploreWidget } from "@/client"
 
-export const durationUnits = {
-  second: { seconds: 1, label: "Секунды", suffix: "с" },
-  minute: { seconds: 60, label: "Минуты", suffix: "мин" },
-  hour: { seconds: 3600, label: "Часы", suffix: "ч" },
-  day: { seconds: 86400, label: "Дни", suffix: "дн." },
-} as const
+import { durationUnits } from "./interval"
+
+export { durationUnits }
 
 export type FixedDurationUnit = keyof typeof durationUnits
 export type DurationUnit = NonNullable<BoardExploreWidget["duration_unit"]>
 
 export function automaticDurationUnit(seconds: number): FixedDurationUnit {
   const size = Math.abs(seconds)
-  if (size >= 86400) return "day"
-  if (size >= 3600) return "hour"
-  if (size >= 60) return "minute"
+  if (size >= durationUnits.day.seconds) return "day"
+  if (size >= durationUnits.hour.seconds) return "hour"
+  if (size >= durationUnits.minute.seconds) return "minute"
   return "second"
 }
 
@@ -69,13 +66,4 @@ export function dateInputToInstant(
     if (localDateInput(formatter, candidate) === wallTime) return candidate
   }
   return undefined
-}
-
-export function stepLabel(step: NonNullable<ExploreGroup["step"]>) {
-  if (step === "day") return "Сутки"
-  if (step === "week") return "Неделя"
-  if (step === "month") return "Месяц"
-  if (step < 60) return `${step} с`
-  if (step < 3600) return `${step / 60} мин`
-  return `${step / 3600} ч`
 }

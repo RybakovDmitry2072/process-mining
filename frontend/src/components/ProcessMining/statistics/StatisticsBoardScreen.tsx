@@ -17,15 +17,15 @@ import {
   widgetTitle,
 } from "./catalog"
 import { ExploreDetails } from "./ExploreDetails"
+import { ExploreSettings } from "./ExploreSettings"
 import {
   asExploreWidget,
   displayLabels,
-  ExploreSettings,
   eventDynamicsTemplate,
   exploreDraft,
   exploreTemplate,
   routeSegmentTemplate,
-} from "./ExploreSettings"
+} from "./exploreCard"
 import { type LayoutChange, StatisticsCanvas } from "./StatisticsCanvas"
 import {
   boardKey,

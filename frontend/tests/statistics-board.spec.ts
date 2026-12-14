@@ -485,7 +485,7 @@ test("keeps the draft on revision conflict and reloads the saved version on requ
   ).toBeVisible()
 })
 
-test("builds a chart by selecting the event field and a ten-second step", async ({
+test("keeps a custom time interval and period when switching chart types", async ({
   page,
 }) => {
   const api = await setup(page, true)
@@ -494,7 +494,15 @@ test("builds a chart by selecting the event field and a ten-second step", async 
   const form = page.getByRole("dialog")
   await form.getByLabel("Название карточки").fill("Оплаты по времени")
   await form.getByLabel("Уровень данных").selectOption("events")
-  await form.getByLabel("Шаг времени").selectOption("10")
+  await form.getByLabel("Период по").selectOption("event.time")
+  await form.getByLabel("Единица интервала").selectOption("second")
+  await form.getByLabel("Ширина интервала").fill("7")
+  const display = form.getByLabel("Вид графика")
+  await display.selectOption("bar")
+  await expect(form.getByLabel("Ширина интервала")).toHaveValue("7")
+  await expect(form.getByLabel("Единица интервала")).toHaveValue("second")
+  await expect(form.getByLabel("Период по")).toHaveValue("event.time")
+  await display.selectOption("line")
   await form.getByRole("button", { name: "Добавить условие" }).click()
   await form.getByLabel("Поле условия").selectOption("event.activity")
   await form.getByLabel("Значение", { exact: true }).fill("Paid")
@@ -509,7 +517,12 @@ test("builds a chart by selecting the event field and a ten-second step", async 
     type: "explore",
     params: {
       source: "events",
-      group: { kind: "time", field: "event.time", step: 10 },
+      period_field: "event.time",
+      group: {
+        kind: "time",
+        field: "event.time",
+        interval: { amount: 7, unit: "second" },
+      },
       filters: [{ field: "event.activity", operator: "eq", value: "Paid" }],
     },
   })
@@ -530,6 +543,7 @@ test("saves histogram display units independently of its bin width", async ({
   const form = page.getByRole("dialog")
   await form.getByLabel("Разбиение гистограммы").selectOption("width")
   await form.getByLabel("Ширина интервала").fill("15")
+  await form.getByText("Отображение", { exact: true }).click()
   await form.getByLabel("Единица длительности").selectOption("minute")
   await form.getByLabel("С", { exact: true }).fill("2026-12-11T14:20")
   await form.getByRole("button", { name: "Построить", exact: true }).click()
@@ -538,16 +552,20 @@ test("saves histogram display units independently of its bin width", async ({
     card.getByText("Длительность экземпляра, мин", { exact: true }),
   ).toBeVisible()
   expect(api.queries[0].widgets[0]).toMatchObject({
-    params: { group: { kind: "bins", bin_width_seconds: 900 } },
+    params: {
+      operation: "count",
+      group: { kind: "bins", interval: { amount: 15, unit: "minute" } },
+    },
   })
   await expect
     .poll(() => api.saved().widgets?.[0])
     .toMatchObject({
       duration_unit: "minute",
-      params: { group: { bin_width_seconds: 900 } },
+      params: { group: { interval: { amount: 15, unit: "minute" } } },
     })
   await page.reload()
   await page.getByRole("button", { name: "Настроить: Гистограмма" }).click()
+  await form.getByText("Отображение", { exact: true }).click()
   await expect(form.getByLabel("Единица длительности")).toHaveValue("minute")
   await expect(form.getByLabel("Ширина интервала")).toHaveValue("15")
   await expect(form.getByLabel("С", { exact: true })).toHaveValue(
