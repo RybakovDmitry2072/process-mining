@@ -293,6 +293,11 @@
   border-radius: inherit;
   background: var(--pm-primary);
 }
+.pm.pm-stat-dialog {
+  min-height: 0;
+  background: transparent;
+}
+
 .pm-stat-catalog,
 .pm-stat-settings {
   display: grid;
