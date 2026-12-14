@@ -1818,9 +1818,57 @@ def test_exploration_builds_second_buckets_and_opens_the_same_cases(api, auth):
     assert bin_cases.status_code == 200, bin_cases.text
     assert bin_cases.json()["items"] == ["002"]
 
+    interval = {"amount": 7, "unit": "second"}
+    period = {
+        "source": "cases",
+        "period_field": "case.start",
+        "from_at": "2026-12-11T11:20:00Z",
+        "to_at": "2026-12-11T11:20:05Z",
+    }
+    interval_widgets = [
+        {
+            "id": str(uuid4()),
+            "type": "explore",
+            "params": {
+                **period,
+                "group": {"kind": kind, "field": field, "interval": interval},
+            },
+        }
+        for kind, field in (("time", "case.end"), ("bins", "case.duration"))
+    ]
+    grouped = client.post(
+        f"{url}/query", headers=headers, json={"widgets": interval_widgets}
+    )
+    assert grouped.status_code == 200, grouped.text
+    by_end, by_duration = [item["data"]["rows"] for item in grouped.json()["widgets"]]
+    assert [row["value"] for row in by_end] == [1]
+    assert by_end[0]["period_end"] > "2026-12-11T14:20:05+03:00"
+    assert [
+        (row["lower_bound"], row["upper_bound"], row["value"]) for row in by_duration
+    ] == [
+        (7, 14, 1),
+    ]
+
     for invalid in (
         {**common, "from_at": "2026-12-11T00:00:00Z"},
         {**common, "group": {"kind": "time", "field": "event.activity", "step": 10}},
+        {**common, "period_field": "event.activity"},
+        {
+            **common,
+            "group": {
+                "kind": "time",
+                "field": "event.time",
+                "interval": {"amount": 0.5, "unit": "day"},
+            },
+        },
+        {
+            **common,
+            "group": {
+                "kind": "time",
+                "field": "event.time",
+                "interval": {"amount": 0.5, "unit": "second"},
+            },
+        },
     ):
         result = client.post(
             f"{url}/query",
@@ -1966,7 +2014,19 @@ def test_exploration_distinguishes_the_repeated_hour_in_the_journal_timezone(api
                         "source": "events",
                         "group": {"kind": "time", "field": "event.time", "step": 3600},
                     },
-                }
+                },
+                {
+                    "id": str(uuid4()),
+                    "type": "explore",
+                    "params": {
+                        "source": "events",
+                        "group": {
+                            "kind": "time",
+                            "field": "event.time",
+                            "interval": {"amount": 1, "unit": "day"},
+                        },
+                    },
+                },
             ]
         },
     )
@@ -1977,6 +2037,12 @@ def test_exploration_distinguishes_the_repeated_hour_in_the_journal_timezone(api
         ("2026-10-25T02:00:00+01:00", 1),
     ]
     assert rows[0]["key"] != rows[1]["key"]
+    [day] = result.json()["widgets"][1]["data"]["rows"]
+    assert (day["period_start"], day["period_end"], day["value"]) == (
+        "2026-10-25T00:00:00+02:00",
+        "2026-10-26T00:00:00+01:00",
+        2,
+    )
 
 
 @pytest.fixture

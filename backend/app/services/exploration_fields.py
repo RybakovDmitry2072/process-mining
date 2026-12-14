@@ -193,10 +193,14 @@ def explore_fields(
         names.add(params.field)
     if params.group:
         names.add(params.group.field)
+    if params.period_field:
+        names.add(params.period_field)
     if unknown := names.difference(fields):
         raise InvalidExploration(f"Недоступные поля: {', '.join(sorted(unknown))}.")
     if params.field and fields[params.field].kind != "number":
         raise InvalidExploration("Для этого показателя выбери числовое поле.")
+    if params.period_field and fields[params.period_field].kind != "datetime":
+        raise InvalidExploration("Для периода выбери поле даты и времени.")
     if params.group:
         kind = fields[params.group.field].kind
         allowed = {
@@ -206,7 +210,11 @@ def explore_fields(
         }
         if kind not in allowed[params.group.kind]:
             raise InvalidExploration("Выбранное поле не подходит для группировки.")
-        if params.group.bin_width_seconds and not fields[params.group.field].duration:
+        if (
+            params.group.kind == "bins"
+            and params.group.histogram_width_seconds() is not None
+            and not fields[params.group.field].duration
+        ):
             raise InvalidExploration(
                 "Фиксированная ширина в секундах доступна для полей длительности."
             )

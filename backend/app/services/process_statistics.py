@@ -1,4 +1,3 @@
-from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -57,6 +56,7 @@ from app.services.event_logs import (
     release_log_read_transaction,
 )
 from app.services.exploration import ChartCalculation, records
+from app.services.exploration_intervals import histogram_bin_index, histogram_bounds
 from app.services.process_analysis import (
     CaseAttributes,
     CaseTrace,
@@ -104,18 +104,10 @@ def histogram(durations: list[float], bin_count: int) -> list[HistogramBin]:
         return []
 
     lower, upper = min(durations), max(durations)
-    if lower == upper:
-        return [
-            HistogramBin(
-                from_seconds=lower, to_seconds=upper, case_count=len(durations)
-            )
-        ]
-
-    width = (upper - lower) / bin_count
-    boundaries = sorted({lower + width * index for index in range(bin_count)} | {upper})
+    boundaries = histogram_bounds(lower, upper, bin_count, None)
     counts = [0] * (len(boundaries) - 1)
     for duration in durations:
-        index = min(bisect_right(boundaries, duration) - 1, len(counts) - 1)
+        index = histogram_bin_index(boundaries, duration)
         counts[index] += 1
     return [
         HistogramBin(from_seconds=start, to_seconds=end, case_count=count)

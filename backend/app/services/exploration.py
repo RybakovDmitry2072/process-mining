@@ -1,9 +1,8 @@
 import json
-from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from functools import partial
 from itertools import pairwise
 from math import floor
@@ -16,7 +15,6 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.schemas.exploration import (
-    MAX_EXPLORE_BINS,
     ExploreData,
     ExploreDrillRequest,
     ExploreDrillResponse,
@@ -26,7 +24,6 @@ from app.api.schemas.exploration import (
     ExploreParams,
     ExploreRow,
     ExploreSource,
-    ExploreStep,
     RouteSegment,
 )
 from app.api.schemas.imports_drafts import CellValue
@@ -38,6 +35,11 @@ from app.services.event_logs import (
     release_log_read_transaction,
 )
 from app.services.exploration_fields import InvalidExploration, parse_timestamp
+from app.services.exploration_intervals import (
+    TimeBuckets,
+    histogram_bin_index,
+    histogram_bounds,
+)
 from app.services.process_analysis import (
     CaseAttributes,
     CaseTrace,
@@ -177,32 +179,6 @@ def _matches_filters(
     )
 
 
-def bucket_start(at: datetime, step: ExploreStep, zone: ZoneInfo) -> datetime:
-    if isinstance(step, int):
-        return datetime.fromtimestamp(floor(at.timestamp() / step) * step, UTC)
-    local = at.astimezone(zone).replace(
-        hour=0, minute=0, second=0, microsecond=0, fold=0
-    )
-    if step == "month":
-        local = local.replace(day=1)
-    if step == "week":
-        local -= timedelta(days=local.weekday())
-    return utc(local)
-
-
-def next_bucket(start: datetime, step: ExploreStep, zone: ZoneInfo) -> datetime:
-    if isinstance(step, int):
-        return start + timedelta(seconds=step)
-    local = start.astimezone(zone).replace(
-        hour=0, minute=0, second=0, microsecond=0, fold=0
-    )
-    if step == "month":
-        local = (local.replace(day=28) + timedelta(days=4)).replace(day=1)
-    else:
-        local += timedelta(days=7 if step == "week" else 1)
-    return utc(local)
-
-
 @dataclass
 class Sample:
     count: int = 0
@@ -238,15 +214,10 @@ class ChartCalculation:
         self.calculated: list[tuple[ExploreRow, Sample]] = []
         self.filters = self.prepare(params.filters)
         self.numerator = self.prepare(params.numerator)
-        self.time_field = (
-            params.group.field
-            if params.group and params.group.kind == "time"
-            else {
-                "cases": "case.start",
-                "events": "event.time",
-                "transitions": "transition.time",
-                "segments": "segment.start",
-            }[params.source]
+        self.time_field = params.effective_period_field()
+        interval = params.group.time_interval() if params.group else None
+        self.time_buckets = (
+            TimeBuckets.from_interval(interval, zone) if interval else None
         )
 
     def prepare(self, conditions: list[ExploreFilter]) -> list[PreparedFilter]:
@@ -266,16 +237,7 @@ class ChartCalculation:
 
     def add(self, case_ref: UUID, record: dict[str, RowValue]) -> None:
         spec = self.params
-        value = measure_value(record, self.fields[self.time_field])
-        if spec.from_at is not None and (
-            not isinstance(value, datetime) or value < spec.from_at
-        ):
-            return
-        if spec.to_at is not None and (
-            not isinstance(value, datetime) or value >= spec.to_at
-        ):
-            return
-        if not _matches_filters(record, self.filters):
+        if not self.in_period(record) or not _matches_filters(record, self.filters):
             return
 
         numeric = None
@@ -305,12 +267,21 @@ class ChartCalculation:
             if isinstance(route, tuple):
                 sample.routes.add(route)
 
+    def in_period(self, record: dict[str, RowValue]) -> bool:
+        start, end = self.params.from_at, self.params.to_at
+        if start is None and end is None:
+            return True
+        value = measure_value(record, self.fields[self.time_field])
+        return isinstance(value, datetime) and (
+            (start is None or value >= start) and (end is None or value < end)
+        )
+
     def _group_key(
         self, group: ExploreGroup, value: RowValue, record: dict[str, RowValue]
     ) -> str | datetime | None:
-        if group.step is not None:
+        if self.time_buckets is not None:
             if isinstance(value, datetime):
-                return bucket_start(value, group.step, self.zone)
+                return self.time_buckets.start(value)
             return None
 
         # Labels can coincide when an activity name contains the route separator.
@@ -359,20 +330,20 @@ class ChartCalculation:
             numerator_count=len(sample.hits) if operation == "case_rate" else None,
         )
 
-    def time_rows(self, step: ExploreStep) -> Iterator[tuple[ExploreRow, Sample]]:
+    def time_rows(self, buckets: TimeBuckets) -> Iterator[tuple[ExploreRow, Sample]]:
         points = [key for key in self.samples if isinstance(key, datetime)]
-        if not points and (self.params.from_at is None or self.params.to_at is None):
+        group = self.params.group
+        same_field = group is not None and group.field == self.time_field
+        from_at = self.params.from_at if same_field else None
+        to_at = self.params.to_at if same_field else None
+        if not points and (from_at is None or to_at is None):
             return
-        first = (
-            bucket_start(self.params.from_at, step, self.zone)
-            if self.params.from_at
-            else min(points)
-        )
-        until = self.params.to_at or next_bucket(max(points), step, self.zone)
+        first = buckets.start(from_at) if from_at else min(points)
+        until = to_at or buckets.advance(max(points))
         for _ in range(MAX_POINTS):
             if first >= until:
                 return
-            end = next_bucket(first, step, self.zone)
+            end = buckets.advance(first)
             if end <= first:
                 raise InvalidExploration(
                     "Этот период невозможно разбить на выбранные интервалы."
@@ -398,30 +369,12 @@ class ChartCalculation:
             return
         low = min(value for value, _ in self.binned)
         high = max(value for value, _ in self.binned)
-        bounds: list[float]
-        if fixed_width := group.bin_width_seconds:
-            first = floor(low / fixed_width)
-            last = floor(high / fixed_width)
-            if last - first + 1 > MAX_EXPLORE_BINS:
-                raise InvalidExploration(
-                    "В гистограмме больше 50 интервалов. Увеличь ширину интервала или сузь выборку."
-                )
-            bounds = [index * fixed_width for index in range(first, last + 2)]
-        else:
-            width = (high - low) / group.bins
-            bounds = sorted(
-                {
-                    low + width * index
-                    for index in range(group.bins)
-                    if low + width * index < high
-                }
-                | {high}
-            )
-            if len(bounds) == 1:
-                bounds.append(high)
+        bounds = histogram_bounds(
+            low, high, group.bins, group.histogram_width_seconds()
+        )
         samples = [Sample() for _ in bounds[1:]]
         for value, case_ref in self.binned:
-            index = min(bisect_right(bounds, value) - 1, len(samples) - 1)
+            index = histogram_bin_index(bounds, value)
             samples[index].add(case_ref)
         for index, (lower, upper) in enumerate(zip(bounds, bounds[1:], strict=False)):
             sample = samples[index]
@@ -434,8 +387,8 @@ class ChartCalculation:
         if group is None:
             sample = self.samples.get("all", Sample())
             self.calculated = [(self.row("all", "Всего", sample), sample)]
-        elif group.step is not None:
-            self.calculated = list(self.time_rows(group.step))
+        elif self.time_buckets is not None:
+            self.calculated = list(self.time_rows(self.time_buckets))
         elif group.kind == "bins":
             self.calculated = list(self.histogram_rows(group))
         else:
