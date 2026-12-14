@@ -18,10 +18,13 @@ import {
 } from "./catalog"
 import { ExploreDetails } from "./ExploreDetails"
 import {
+  asExploreWidget,
   displayLabels,
   ExploreSettings,
+  eventDynamicsTemplate,
   exploreDraft,
   exploreTemplate,
+  routeSegmentTemplate,
 } from "./ExploreSettings"
 import { type LayoutChange, StatisticsCanvas } from "./StatisticsCanvas"
 import {
@@ -131,6 +134,7 @@ function BoardEditor({
       : undefined
   const creating = dialog?.kind === "create" ? dialog.widget : undefined
   const explore = catalog.data?.explore
+  const editingExplore = editing && explore && asExploreWidget(editing, explore)
   const selectedDetails =
     dialog?.kind === "details"
       ? widgets.find((widget) => widget.id === dialog.id)
@@ -162,7 +166,14 @@ function BoardEditor({
     )
     if (!cards.length) return
     change((current) =>
-      current.widgets?.length ? current : { ...current, widgets: cards },
+      current.widgets?.length
+        ? current
+        : {
+            ...current,
+            widgets: explore
+              ? cards.map((card) => asExploreWidget(card, explore) ?? card)
+              : cards,
+          },
     )
   }
 
@@ -259,6 +270,7 @@ function BoardEditor({
             >
               {(close) => (
                 <GeneralFilters
+                  logId={logId}
                   title="Фильтры статистики"
                   filters={board.filters ?? {}}
                   activities={activities}
@@ -307,6 +319,36 @@ function BoardEditor({
                             </button>
                           ))}
                           <h3>Готовые шаблоны</h3>
+                          <button
+                            type="button"
+                            className="pm-btn"
+                            onClick={() => {
+                              close()
+                              setDialog({
+                                kind: "create",
+                                widget: eventDynamicsTemplate(explore),
+                              })
+                            }}
+                          >
+                            <FiBarChart2 /> Динамика событий <FiPlus />
+                          </button>
+                          {explore.fields.some(
+                            (field) => field.id === "segment.duration",
+                          ) && (
+                            <button
+                              type="button"
+                              className="pm-btn"
+                              onClick={() => {
+                                close()
+                                setDialog({
+                                  kind: "create",
+                                  widget: routeSegmentTemplate(explore),
+                                })
+                              }}
+                            >
+                              <FiBarChart2 /> Участок маршрута <FiPlus />
+                            </button>
+                          )}
                         </>
                       )}
                       {catalog.data.widgets.map((option) => (
@@ -403,6 +445,7 @@ function BoardEditor({
         </output>
         <StatisticsCanvas
           key={editor.layoutVersion}
+          timezone={timezone}
           widgets={widgets}
           results={results.visible}
           fields={explore?.fields}
@@ -453,7 +496,14 @@ function BoardEditor({
           onClose={() => setDialog(undefined)}
         >
           <div className="pm pm-stat-dialog">
-            <ExploreSettings widget={creating} catalog={explore} onSave={add} />
+            <ExploreSettings
+              logId={logId}
+              widget={creating}
+              catalog={explore}
+              timezone={timezone}
+              activities={activities}
+              onSave={add}
+            />
           </div>
         </DetailDrawer>
       )}
@@ -465,6 +515,15 @@ function BoardEditor({
             filters={board.filters ?? {}}
             widget={selectedDetails}
             data={detailResult.data}
+            durationBins={
+              selectedDetails.params.group?.kind === "bins" &&
+              (explore?.fields.some(
+                (field) =>
+                  field.id === selectedDetails.params.group?.field &&
+                  field.duration,
+              ) ??
+                false)
+            }
             initialKey={dialog?.kind === "details" ? dialog.key : undefined}
             close={() => setDialog(undefined)}
           />
@@ -475,11 +534,14 @@ function BoardEditor({
           onClose={() => setDialog(undefined)}
         >
           <div className="pm pm-stat-dialog">
-            {editing.type === "explore" && explore ? (
+            {editingExplore && explore ? (
               <ExploreSettings
+                logId={logId}
                 key={editing.id}
-                widget={editing}
+                widget={editingExplore}
                 catalog={explore}
+                timezone={timezone}
+                activities={activities}
                 onSave={(updated) => {
                   change((current) => ({
                     ...current,

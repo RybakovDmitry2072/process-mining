@@ -1,4 +1,5 @@
 import type { CatalogWidget, Layout } from "@/client"
+import { stepLabel } from "./format"
 import type { Widget } from "./state"
 
 export const widgetLabels: Record<
@@ -23,6 +24,7 @@ export const metricLabels = {
 export const exploreOperations = {
   count: "Число наблюдений",
   distinct_cases: "Число уникальных экземпляров",
+  distinct_routes: "Число маршрутов",
   sum: "Сумма",
   mean: "Среднее",
   median: "Медиана",
@@ -44,7 +46,32 @@ export function widgetTitle(widget: Widget) {
   return widgetLabels[widget.type]
 }
 
-export function widgetSubtitle(widget: Widget) {
+export function widgetSubtitle(widget: Widget, timezone = "UTC") {
+  if (widget.type === "explore") {
+    const {
+      from_at: from,
+      to_at: to,
+      group,
+      route_segment: segment,
+    } = widget.params
+    const step = group?.step == null ? "" : `Шаг ${stepLabel(group.step)}`
+    const route = segment
+      ? `${segment.from_activity} → ${segment.to_activity}`
+      : ""
+    if (!from && !to) return [route, step].filter(Boolean).join(" · ")
+    const dateTime = new Intl.DateTimeFormat("ru", {
+      timeZone: timezone,
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+    const start = from && `с ${dateTime.format(new Date(from))}`
+    const end = to && `до ${dateTime.format(new Date(to))}`
+    return [route, [start, end].filter(Boolean).join(" "), step]
+      .filter(Boolean)
+      .join(" · ")
+  }
   if (widget.type === "case_starts")
     return intervalLabels[widget.params?.interval ?? "week"]
   if (widget.type === "activity_frequency") {

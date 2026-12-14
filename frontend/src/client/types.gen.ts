@@ -103,9 +103,13 @@ export type BoardExploreWidget = {
     params: ExploreParams;
     display: 'number' | 'line' | 'bar' | 'horizontal_bar' | 'histogram' | 'table';
     title?: string;
+    duration_unit?: 'auto' | 'second' | 'minute' | 'hour' | 'day';
+    count_tick_step?: (number | null);
 };
 
 export type display = 'number' | 'line' | 'bar' | 'horizontal_bar' | 'histogram' | 'table';
+
+export type duration_unit = 'auto' | 'second' | 'minute' | 'hour' | 'day';
 
 export type BoardHistogramWidget = {
     layout: Layout;
@@ -251,7 +255,7 @@ export type EventMapping = {
 export type ExploreCatalog = {
     fields: Array<ExploreField>;
     displays: Array<('number' | 'line' | 'bar' | 'horizontal_bar' | 'histogram' | 'table')>;
-    intervals: Array<(1 | 5 | 10 | 15 | 30 | 60 | 300 | 900 | 1800 | 3600 | 10800 | 21600 | 43200 | 'day' | 'week' | 'month')>;
+    intervals: Array<(1 | 5 | 10 | 15 | 30 | 60 | 120 | 300 | 600 | 900 | 1800 | 3600 | 10800 | 21600 | 43200 | 'day' | 'week' | 'month')>;
 };
 
 export type ExploreData = {
@@ -280,8 +284,8 @@ export type ExploreField = {
     id: string;
     label: string;
     kind: 'text' | 'number' | 'boolean' | 'datetime' | 'activity_list';
-    sources: Array<('cases' | 'events' | 'transitions')>;
-    operators: Array<('eq' | 'neq' | 'contains' | 'gte' | 'lte' | 'missing')>;
+    sources: Array<('cases' | 'events' | 'transitions' | 'segments')>;
+    operators: Array<('eq' | 'neq' | 'contains' | 'in' | 'gte' | 'lte' | 'missing')>;
     duration?: boolean;
 };
 
@@ -289,24 +293,26 @@ export type kind = 'text' | 'number' | 'boolean' | 'datetime' | 'activity_list';
 
 export type ExploreFilter = {
     field: string;
-    operator: 'eq' | 'neq' | 'contains' | 'gte' | 'lte' | 'missing';
-    value?: (string | number | boolean | null);
+    operator: 'eq' | 'neq' | 'contains' | 'in' | 'gte' | 'lte' | 'missing';
+    value?: (string | number | boolean | Array<(string)> | null);
 };
 
-export type operator = 'eq' | 'neq' | 'contains' | 'gte' | 'lte' | 'missing';
+export type operator = 'eq' | 'neq' | 'contains' | 'in' | 'gte' | 'lte' | 'missing';
 
 export type ExploreGroup = {
     kind: 'category' | 'time' | 'bins';
     field: string;
-    step?: (1 | 5 | 10 | 15 | 30 | 60 | 300 | 900 | 1800 | 3600 | 10800 | 21600 | 43200 | 'day' | 'week' | 'month' | null);
+    step?: (1 | 5 | 10 | 15 | 30 | 60 | 120 | 300 | 600 | 900 | 1800 | 3600 | 10800 | 21600 | 43200 | 'day' | 'week' | 'month' | null);
     bins?: number;
+    bin_width_seconds?: (number | null);
 };
 
 export type kind2 = 'category' | 'time' | 'bins';
 
 export type ExploreParams = {
-    source?: 'cases' | 'events' | 'transitions';
-    operation?: 'count' | 'distinct_cases' | 'sum' | 'mean' | 'median' | 'p90' | 'case_rate';
+    source?: 'cases' | 'events' | 'transitions' | 'segments';
+    route_segment?: (RouteSegment | null);
+    operation?: 'count' | 'distinct_cases' | 'distinct_routes' | 'sum' | 'mean' | 'median' | 'p90' | 'case_rate';
     field?: (string | null);
     group?: (ExploreGroup | null);
     filters?: Array<ExploreFilter>;
@@ -317,9 +323,9 @@ export type ExploreParams = {
     sort?: 'desc' | 'asc' | 'label';
 };
 
-export type source = 'cases' | 'events' | 'transitions';
+export type source = 'cases' | 'events' | 'transitions' | 'segments';
 
-export type operation = 'count' | 'distinct_cases' | 'sum' | 'mean' | 'median' | 'p90' | 'case_rate';
+export type operation = 'count' | 'distinct_cases' | 'distinct_routes' | 'sum' | 'mean' | 'median' | 'p90' | 'case_rate';
 
 export type sort = 'desc' | 'asc' | 'label';
 
@@ -584,6 +590,11 @@ export type PrivateUserCreate = {
     password: string;
     full_name: string;
     is_verified?: boolean;
+};
+
+export type RouteSegment = {
+    from_activity: string;
+    to_activity: string;
 };
 
 export type StartsData = {

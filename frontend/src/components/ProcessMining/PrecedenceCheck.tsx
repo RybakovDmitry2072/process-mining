@@ -6,6 +6,7 @@ import {
   type PrecedenceRule,
 } from "@/client"
 import { number } from "./model"
+import { OperationPicker, useOperationOptions } from "./OperationPicker"
 import { Problem } from "./Shared"
 
 export function PrecedenceCheck({
@@ -22,6 +23,9 @@ export function PrecedenceCheck({
   close: () => void
 }) {
   const titleId = useId()
+  const options = useOperationOptions(logId, activities)
+  const [required, setRequired] = useState("")
+  const [dependent, setDependent] = useState("")
   const [rule, setRule] = useState<PrecedenceRule>()
   const [error, setError] = useState("")
   const check = useQuery({
@@ -55,9 +59,10 @@ export function PrecedenceCheck({
         className="pm-field"
         onSubmit={(event) => {
           event.preventDefault()
-          const fields = new FormData(event.currentTarget)
-          const required = String(fields.get("required"))
-          const dependent = String(fields.get("dependent"))
+          if (!required || !dependent) {
+            setError("Сначала выберите обязательное и зависимое действие.")
+            return
+          }
           if (required === dependent) {
             setError("Выберите два разных действия.")
             return
@@ -69,28 +74,18 @@ export function PrecedenceCheck({
           })
         }}
       >
-        <label className="pm-field">
-          Обязательное действие
-          <select name="required" defaultValue="" required>
-            <option value="" disabled>
-              Выберите действие
-            </option>
-            {activities.map((activity) => (
-              <option key={activity}>{activity}</option>
-            ))}
-          </select>
-        </label>
-        <label className="pm-field">
-          Зависимое действие
-          <select name="dependent" defaultValue="" required>
-            <option value="" disabled>
-              Выберите действие
-            </option>
-            {activities.map((activity) => (
-              <option key={activity}>{activity}</option>
-            ))}
-          </select>
-        </label>
+        <OperationPicker
+          label="Обязательное действие"
+          value={required}
+          options={options}
+          onChange={setRequired}
+        />
+        <OperationPicker
+          label="Зависимое действие"
+          value={dependent}
+          options={options}
+          onChange={setDependent}
+        />
         {error && (
           <p className="pm-inline-error" role="alert">
             {error}

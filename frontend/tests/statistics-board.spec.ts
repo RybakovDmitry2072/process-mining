@@ -71,6 +71,29 @@ async function setup(page: Page, withExplorer = false) {
                     sources: ["cases", "events", "transitions"],
                   },
                   {
+                    id: "case.duration",
+                    label: "Длительность экземпляра",
+                    kind: "number",
+                    operators: ["gte", "lte"],
+                    sources: ["cases", "events", "transitions"],
+                    duration: true,
+                  },
+                  {
+                    id: "segment.start",
+                    label: "Начало участка",
+                    kind: "datetime",
+                    operators: ["gte"],
+                    sources: ["segments"],
+                  },
+                  {
+                    id: "segment.duration",
+                    label: "Длительность участка",
+                    kind: "number",
+                    operators: ["gte", "lte"],
+                    sources: ["segments"],
+                    duration: true,
+                  },
+                  {
                     id: "event.time",
                     label: "Время события",
                     kind: "datetime",
@@ -126,20 +149,35 @@ async function setup(page: Page, withExplorer = false) {
                         ],
                 }
               : widget.type === "explore"
-                ? {
-                    unit: "count",
-                    rows: [
-                      {
-                        key: "t_example",
-                        label: "2026-12-11T14:20:00+03:00",
-                        value: 2,
-                        observation_count: 2,
-                        case_count: 1,
-                        period_start: "2026-12-11T14:20:00+03:00",
-                        period_end: "2026-12-11T14:20:10+03:00",
-                      },
-                    ],
-                  }
+                ? widget.params.group?.kind === "bins"
+                  ? {
+                      unit: "count",
+                      rows: [
+                        {
+                          key: "bin_0",
+                          label: "0 – 900",
+                          lower_bound: 0,
+                          upper_bound: 900,
+                          value: 2,
+                          observation_count: 2,
+                          case_count: 2,
+                        },
+                      ],
+                    }
+                  : {
+                      unit: "count",
+                      rows: [
+                        {
+                          key: "t_example",
+                          label: "2026-12-11T14:20:00+03:00",
+                          value: 2,
+                          observation_count: 2,
+                          case_count: 1,
+                          period_start: "2026-12-11T14:20:00+03:00",
+                          period_end: "2026-12-11T14:20:10+03:00",
+                        },
+                      ],
+                    }
                 : widget.type === "case_duration_histogram"
                   ? {
                       bins: [
@@ -158,8 +196,10 @@ async function setup(page: Page, withExplorer = false) {
       })
     } else if (pathname.endsWith("/statistics/drill")) {
       await reply({ items: ["001"], total: 1, page: 1, page_size: 20 })
+    } else if (pathname.endsWith("/precedence")) {
+      await reply({ evaluated_case_count: 7, violated_case_count: 2 })
     } else if (pathname.endsWith("/activities")) {
-      await reply(["Создан"])
+      await reply(["Шаг 10", "Оплачен", "Шаг 2", "Проверен", "Создан"])
     } else if (pathname.endsWith("/analysis")) {
       await reply({
         summary: { event_count: 7, case_count: 7, variant_count: 1 },
@@ -172,12 +212,22 @@ async function setup(page: Page, withExplorer = false) {
         variants: [],
       })
     } else if (pathname.endsWith("/variants/search")) {
+      const routeRequest = route.request().postDataJSON().page_size === 1
       await reply({
-        summary: { case_count: 7, variant_count: 0 },
+        summary: { case_count: 7, variant_count: routeRequest ? 1 : 0 },
         page: 1,
-        page_size: 10,
-        total: 0,
-        items: [],
+        page_size: routeRequest ? 1 : 10,
+        total: routeRequest ? 1 : 0,
+        items: routeRequest
+          ? [
+              {
+                variant_id: "main",
+                activities: ["Создан", "Проверен", "Проверен", "Оплачен"],
+                case_count: 7,
+                case_share: 1,
+              },
+            ]
+          : [],
       })
     } else if (pathname.endsWith("/users/me")) {
       await reply({ email: "analyst@example.test", is_superuser: false })
@@ -469,6 +519,146 @@ test("builds a chart by selecting the event field and a ten-second step", async 
   await expect(
     page.getByRole("button", { name: "001", exact: true }),
   ).toBeVisible()
+})
+
+test("saves histogram display units independently of its bin width", async ({
+  page,
+}) => {
+  const api = await setup(page, true)
+  await page.goto(`/logs/${logId}?view=statistics`)
+  await addCard(page, "Гистограмма")
+  const form = page.getByRole("dialog")
+  await form.getByLabel("Разбиение гистограммы").selectOption("width")
+  await form.getByLabel("Ширина интервала").fill("15")
+  await form.getByLabel("Единица длительности").selectOption("minute")
+  await form.getByLabel("С", { exact: true }).fill("2026-12-11T14:20")
+  await form.getByRole("button", { name: "Построить", exact: true }).click()
+  const card = page.getByRole("article", { name: "Гистограмма" })
+  await expect(
+    card.getByText("Длительность экземпляра, мин", { exact: true }),
+  ).toBeVisible()
+  expect(api.queries[0].widgets[0]).toMatchObject({
+    params: { group: { kind: "bins", bin_width_seconds: 900 } },
+  })
+  await expect
+    .poll(() => api.saved().widgets?.[0])
+    .toMatchObject({
+      duration_unit: "minute",
+      params: { group: { bin_width_seconds: 900 } },
+    })
+  await page.reload()
+  await page.getByRole("button", { name: "Настроить: Гистограмма" }).click()
+  await expect(form.getByLabel("Единица длительности")).toHaveValue("minute")
+  await expect(form.getByLabel("Ширина интервала")).toHaveValue("15")
+  await expect(form.getByLabel("С", { exact: true })).toHaveValue(
+    "2026-12-11T14:20",
+  )
+})
+
+test("builds a route segment histogram from the selected operations", async ({
+  page,
+}) => {
+  const api = await setup(page, true)
+  await page.goto(`/logs/${logId}?view=statistics`)
+  await addCard(page, "Участок маршрута")
+  const form = page.getByRole("dialog")
+  const from = form.getByRole("combobox", { name: "От операции" })
+  const to = form.getByRole("combobox", { name: "До операции" })
+  await from.click()
+  await expect(form.getByRole("option")).toHaveText([
+    "Создан",
+    "Проверен",
+    "Оплачен",
+    "Шаг 2",
+    "Шаг 10",
+  ])
+  await from.fill("СОЗД")
+  await expect(form.getByRole("option")).toHaveText(["Создан"])
+  await from.press("ArrowDown")
+  await from.press("Enter")
+  await expect(from).toHaveValue("Создан")
+
+  await to.click()
+  await to.fill("нет такой операции")
+  await expect(form.getByText("Ничего не найдено")).toBeVisible()
+  await to.press("Escape")
+  await expect(form).toBeVisible()
+  await expect(form.getByRole("listbox")).toHaveCount(0)
+  await to.fill("опла")
+  await form.getByRole("option", { name: "Оплачен" }).click()
+  await expect(to).toHaveValue("Оплачен")
+  await form.getByRole("button", { name: "Построить", exact: true }).click()
+  const card = page.getByRole("article", { name: "Участок маршрута" })
+  await expect(card.getByText("Создан → Оплачен")).toBeVisible()
+  await expect
+    .poll(() => api.queries[0]?.widgets[0])
+    .toMatchObject({
+      params: {
+        source: "segments",
+        route_segment: { from_activity: "Создан", to_activity: "Оплачен" },
+        group: { kind: "bins", field: "segment.duration" },
+      },
+    })
+  await expect
+    .poll(() => api.saved().widgets?.[0])
+    .toMatchObject({
+      params: {
+        route_segment: { from_activity: "Создан", to_activity: "Оплачен" },
+      },
+    })
+  await page.reload()
+  await page
+    .getByRole("button", { name: "Настроить: Участок маршрута" })
+    .click()
+  await expect(from).toHaveValue("Создан")
+  await expect(to).toHaveValue("Оплачен")
+})
+
+test("uses the shared operation choices in rules and statistics filters", async ({
+  page,
+}) => {
+  const api = await setup(page, true)
+  await page.goto(`/logs/${logId}`)
+  await page.getByRole("button", { name: "Проверка правила" }).click()
+  const check = page.getByRole("region", { name: "Проверка соответствия" })
+  const required = check.getByRole("combobox", {
+    name: "Обязательное действие",
+  })
+  const dependent = check.getByRole("combobox", { name: "Зависимое действие" })
+  await required.fill("созд")
+  await check.getByRole("option", { name: "Создан" }).click()
+  await dependent.fill("опла")
+  await check.getByRole("option", { name: "Оплачен" }).click()
+  const request = page.waitForRequest((request) =>
+    new URL(request.url()).pathname.endsWith("/precedence"),
+  )
+  await check.getByRole("button", { name: "Проверить", exact: true }).click()
+  expect((await request).postDataJSON().rule).toEqual({
+    required_activity: "Создан",
+    dependent_activity: "Оплачен",
+  })
+
+  await page.getByRole("button", { name: "Статистика", exact: true }).click()
+  await page.getByRole("button", { name: "Фильтры", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Фильтры статистики" })
+  const repeat = dialog.getByRole("group", { name: "Повторение действия" })
+  const operation = dialog
+    .getByRole("combobox", { name: "Действие", exact: true })
+    .first()
+  await operation.fill("пров")
+  await dialog.getByRole("option", { name: "Проверен" }).click()
+  await dialog.getByRole("button", { name: "Очистить поле «Действие»" }).click()
+  await expect(operation).toHaveValue("")
+  await repeat.getByRole("combobox", { name: "Действие" }).fill("опла")
+  await repeat.getByRole("option", { name: "Оплачен" }).click()
+  await repeat.getByLabel("Минимум появлений").fill("3")
+  await dialog.getByRole("button", { name: "Применить фильтры" }).click()
+  await expect
+    .poll(() => api.saved().filters)
+    .toMatchObject({
+      activity_repetition: { activity: "Оплачен", min_count: 3 },
+    })
+  expect(api.saved().filters?.activity).toBeUndefined()
 })
 
 test("shares the header menus and fits the saved statistics board", async ({

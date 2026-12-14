@@ -25,6 +25,7 @@ export type LayoutChange = { id: string; layout: Partial<Layout> }
 type CanvasOptions = {
   results?: Record<string, WidgetResult>
   fields?: ExploreField[]
+  timezone?: string
   staleIds: ReadonlySet<string>
   calculationFailed: boolean
   disabled: boolean
@@ -41,7 +42,7 @@ function StatisticNode({ data: { widget }, selected }: NodeProps<CardNode>) {
   const result = options.results?.[widget.id]
   const stale = options.staleIds.has(widget.id)
   const title = widgetTitle(widget)
-  const subtitle = widgetSubtitle(widget)
+  const subtitle = widgetSubtitle(widget, options.timezone)
   return (
     <article className="pm-stat-card" aria-label={title}>
       <NodeResizer
@@ -56,7 +57,7 @@ function StatisticNode({ data: { widget }, selected }: NodeProps<CardNode>) {
       <header className="pm-stat-card-header">
         <div className="pm-stat-drag">
           <h3 title={title}>{title}</h3>
-          {subtitle && <span>{subtitle}</span>}
+          {subtitle && <span title={subtitle}>{subtitle}</span>}
         </div>
 
         {result?.type === "explore" && (

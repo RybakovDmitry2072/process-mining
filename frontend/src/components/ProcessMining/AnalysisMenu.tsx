@@ -46,7 +46,7 @@ export function AnalysisMenu({
         setOpen(false)
     }
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close()
+      if (event.key === "Escape" && !event.defaultPrevented) close()
     }
     document.addEventListener("pointerdown", handleOutside)
     document.addEventListener("keydown", handleEscape)

@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { BoardExploreWidget, ExploreField } from "@/client"
 import { duration, number, percent } from "../model"
 import { exploreOperations, metricLabels } from "./catalog"
-import { ExploreTable, rowLabel, valueLabel } from "./ExploreDetails"
+import {
+  ExploreTable,
+  resolvedDurationUnit,
+  rowLabel,
+  valueLabel,
+} from "./ExploreDetails"
+import { durationAmount, durationUnits } from "./format"
 import type { Widget, WidgetResult } from "./state"
 
 type Point = {
@@ -47,6 +53,7 @@ function exploreAxes(widget: BoardExploreWidget, fields: ExploreField[]): Axes {
           cases: "Число экземпляров",
           events: "Число событий",
           transitions: "Число переходов",
+          segments: "Число экземпляров с участком",
         }[source]
       : [exploreOperations[operation], measure].filter(Boolean).join(" · ")
   return { category, value }
@@ -88,6 +95,7 @@ function TimeChart({
   line,
   axes,
   wholeNumbers = false,
+  tickStep,
   format = number,
   formatTick = compactNumber.format,
   choose,
@@ -96,14 +104,17 @@ function TimeChart({
   line: boolean
   axes: Axes
   wholeNumbers?: boolean
+  tickStep?: number | null
   format?: (value: number) => string
   formatTick?: (value: number) => string
   choose?: (key: string) => void
 }) {
   const [active, setActive] = useState<number>()
   const plot = useRef<SVGSVGElement>(null)
+  const valueAxis = useRef<SVGGElement>(null)
   const measurement = useRef<CanvasRenderingContext2D | null>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
+  const [valueLabelWidth, setValueLabelWidth] = useState(0)
   useEffect(() => {
     const element = plot.current
     if (!element) return
@@ -122,6 +133,9 @@ function TimeChart({
 
   const width = size.width || 216
   const height = size.height || 64
+  const top = tickFontSize + 4
+  const bottom = 20
+  const plotHeight = Math.max(1, height - top - bottom)
   const measure = (label: string) =>
     measurement.current?.measureText(label).width ?? label.length * tickFontSize
   const max = points.reduce(
@@ -132,11 +146,13 @@ function TimeChart({
     (smallest, point) => Math.min(smallest, point.value ?? 0),
     0,
   )
-  const intervals = Math.max(1, Math.min(4, Math.floor((height - 28) / 18)))
+  const intervals = Math.max(1, Math.min(4, Math.floor(plotHeight / 18)))
   const span = max - min
-  const step = wholeNumbers
-    ? Math.max(1, Math.ceil(span / intervals))
-    : span / intervals
+  const step = tickStep
+    ? tickStep * Math.max(1, Math.ceil(span / tickStep / intervals))
+    : wholeNumbers
+      ? Math.max(1, Math.ceil(span / intervals))
+      : span / intervals
   const grid = span
     ? Array.from(
         { length: (wholeNumbers ? Math.ceil(span / step) : intervals) + 1 },
@@ -145,11 +161,24 @@ function TimeChart({
     : [0]
   const ceiling = Math.max(max, grid[grid.length - 1])
   const valueTicks = grid.map((value) => ({ value, label: formatTick(value) }))
-  const left = Math.max(...valueTicks.map(({ label }) => measure(label))) + 10
+  useLayoutEffect(() => {
+    const axis = valueAxis.current
+    if (!axis) return
+    const measureValueLabels = () => {
+      const labels = axis.querySelectorAll("text")
+      const widths = Array.from(labels, (label) => label.getBBox().width)
+      const labelWidth = Math.ceil(Math.max(0, ...widths))
+      if (labelWidth !== valueLabelWidth) setValueLabelWidth(labelWidth)
+    }
+    measureValueLabels()
+    document.fonts.addEventListener("loadingdone", measureValueLabels)
+    return () =>
+      document.fonts.removeEventListener("loadingdone", measureValueLabels)
+  })
+
+  const left = valueLabelWidth + 14
   const right = width - 8
-  const top = 8
   const plotWidth = Math.max(1, right - left)
-  const plotHeight = Math.max(1, height - top - 20)
   const baseline = top + plotHeight
   const slot = plotWidth / points.length
   const barWidth = Math.min(42, slot * 0.78)
@@ -194,19 +223,21 @@ function TimeChart({
         }}
         onPointerLeave={() => setActive(undefined)}
       >
-        {valueTicks.map(({ value, label }) => (
-          <g key={value}>
-            <line x1={left} x2={right} y1={y(value)} y2={y(value)} />
-            <text
-              x={left - 6}
-              y={y(value)}
-              dominantBaseline="middle"
-              textAnchor="end"
-            >
-              {label}
-            </text>
-          </g>
-        ))}
+        <g ref={valueAxis}>
+          {valueTicks.map(({ value, label }) => (
+            <g key={value}>
+              <line x1={left} x2={right} y1={y(value)} y2={y(value)} />
+              <text
+                x={left - 6}
+                y={y(value)}
+                dominantBaseline="middle"
+                textAnchor="end"
+              >
+                {label}
+              </text>
+            </g>
+          ))}
+        </g>
         {line ? (
           <g className="pm-stat-series-line">
             <path
@@ -273,7 +304,7 @@ function TimeChart({
         {axes.category}
       </div>
       {hovered && (
-        <div className="pm-stat-tooltip">
+        <div className="pm-stat-tooltip" style={{ insetInlineStart: left }}>
           {hovered.detail ?? hovered.label} ·{" "}
           {hovered.value === null ? "—" : format(hovered.value)}
         </div>
@@ -361,14 +392,27 @@ export function StatisticsChart({
       if (widget.type !== "explore") return null
       const data = result.data
       const axes = exploreAxes(widget, fields)
-      const format = (value: number) => valueLabel(value, data.unit)
+      const durationUnit = resolvedDurationUnit(data, widget.duration_unit)
+      const binUnit =
+        widget.params.group?.kind === "bins" &&
+        fields.some(
+          (field) => field.id === widget.params.group?.field && field.duration,
+        )
+          ? durationUnit
+          : undefined
+      if (binUnit) axes.category += `, ${durationUnits[binUnit].suffix}`
+      if (data.unit === "seconds")
+        axes.value += `, ${durationUnits[durationUnit].suffix}`
+      if (data.unit === "share") axes.value += ", %"
+      const format = (value: number) =>
+        valueLabel(value, data.unit, durationUnit)
       if (!data.rows.length)
         return <p className="pm-stat-no-data">В этом срезе нет данных.</p>
       if (widget.display === "number") {
         const row = data.rows[0]
         return (
           <div className="pm-stat-kpi">
-            {valueLabel(row.value, data.unit)}
+            {valueLabel(row.value, data.unit, durationUnit)}
             <small>
               {number(row.observation_count)} наблюдений ·{" "}
               {number(row.case_count)} экз.
@@ -380,15 +424,17 @@ export function StatisticsChart({
         return (
           <ExploreTable
             data={data}
+            durationUnit={durationUnit}
+            binUnit={binUnit}
             choose={drill ? (row) => drill(row.key) : undefined}
           />
         )
       const series = data.rows.map((row) => ({
-        label: rowLabel(row, true),
+        label: rowLabel(row, true, binUnit),
         key: row.key,
         drillable: row.case_count > 0,
         value: row.value,
-        detail: `${rowLabel(row)} · ${number(row.observation_count)} наблюдений · ${number(row.case_count)} экз.${data.unit === "share" ? ` · ${number(row.numerator_count ?? 0)} по условию` : ""}`,
+        detail: `${rowLabel(row, false, binUnit)} · ${number(row.observation_count)} наблюдений · ${number(row.case_count)} экз.${data.unit === "share" ? ` · ${number(row.numerator_count ?? 0)} по условию` : ""}`,
       }))
       if (widget.display === "horizontal_bar")
         return (
@@ -398,19 +444,15 @@ export function StatisticsChart({
         <TimeChart
           points={series}
           line={widget.display === "line"}
-          axes={{
-            ...axes,
-            value:
-              axes.value +
-              (data.unit === "seconds"
-                ? ", с"
-                : data.unit === "share"
-                  ? ", %"
-                  : ""),
-          }}
+          axes={axes}
           wholeNumbers={data.unit === "count"}
+          tickStep={data.unit === "count" ? widget.count_tick_step : undefined}
           formatTick={
-            data.unit === "share" ? (value) => number(value * 100) : undefined
+            data.unit === "seconds"
+              ? (value) => durationAmount(value, durationUnit)
+              : data.unit === "share"
+                ? (value) => number(value * 100)
+                : undefined
           }
           format={format}
           choose={drill}

@@ -401,6 +401,7 @@ export function AnalysisScreen({
           >
             {(close) => (
               <GeneralFilters
+                logId={logId}
                 key={JSON.stringify(filters)}
                 title="Фильтры карты и экземпляров"
                 presets

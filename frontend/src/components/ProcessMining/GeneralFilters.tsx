@@ -1,7 +1,9 @@
-import { useId, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import type { AnalysisFilters } from "@/client"
+import { OperationPicker, useOperationOptions } from "./OperationPicker"
 
 interface Props {
+  logId: string
   filters: AnalysisFilters
   activities: string[]
   apply: (filters: AnalysisFilters) => void
@@ -11,6 +13,7 @@ interface Props {
 }
 
 export function GeneralFilters({
+  logId,
   filters,
   activities,
   apply,
@@ -18,7 +21,11 @@ export function GeneralFilters({
   presets = false,
   title = "Фильтры карты и экземпляров",
 }: Props) {
-  const labelId = useId()
+  const options = useOperationOptions(logId, activities)
+  const [activity, setActivity] = useState(filters.activity ?? "")
+  const [repeat, setRepeat] = useState(
+    filters.activity_repetition?.activity ?? "",
+  )
   const [error, setError] = useState("")
   const minDurationInput = useRef<HTMLInputElement>(null)
   const repeatInput = useRef<HTMLInputElement>(null)
@@ -28,9 +35,6 @@ export function GeneralFilters({
     <form
       className="pm-general-filters"
       aria-label="Общие фильтры"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") close()
-      }}
       onSubmit={(event) => {
         event.preventDefault()
         const fields = new FormData(event.currentTarget)
@@ -42,7 +46,6 @@ export function GeneralFilters({
         const name = value("attribute_name").trim()
         const rawAttribute = value("attribute_value")
         const attributeType = value("attribute_type")
-        const repeat = value("repeat")
         if (
           (dateFrom && dateTo && dateFrom > dateTo) ||
           (minDuration &&
@@ -78,7 +81,7 @@ export function GeneralFilters({
         apply({
           ...(dateFrom && { date_from: dateFrom }),
           ...(dateTo && { date_to: dateTo }),
-          ...(value("activity") && { activity: value("activity") }),
+          ...(activity && { activity }),
           ...(minDuration && {
             min_duration_seconds: Number(minDuration) * 60,
           }),
@@ -146,20 +149,15 @@ export function GeneralFilters({
           </label>
         </div>
       </fieldset>
-      <datalist id={labelId}>
-        {activities.map((activity) => (
-          <option key={activity} value={activity} />
-        ))}
-      </datalist>
-      <label className="pm-field">
-        Действие
-        <input
-          name="activity"
-          list={labelId}
-          defaultValue={filters.activity ?? ""}
-          placeholder="Любое действие"
-        />
-      </label>
+      <OperationPicker
+        label="Действие"
+        value={activity}
+        options={options}
+        allowCustomValue
+        placeholder="Любое действие"
+        onChange={setActivity}
+        onEscape={close}
+      />
       <fieldset>
         <legend>Длительность экземпляра, мин</legend>
         <div className="pm-field-pair">
@@ -197,15 +195,15 @@ export function GeneralFilters({
       <fieldset>
         <legend>Повторение действия</legend>
         <div className="pm-field-pair">
-          <label>
-            Действие
-            <input
-              ref={repeatInput}
-              name="repeat"
-              list={labelId}
-              defaultValue={filters.activity_repetition?.activity ?? ""}
-            />
-          </label>
+          <OperationPicker
+            label="Действие"
+            value={repeat}
+            options={options}
+            allowCustomValue
+            inputRef={repeatInput}
+            onChange={setRepeat}
+            onEscape={close}
+          />
           <label>
             Минимум появлений
             <input

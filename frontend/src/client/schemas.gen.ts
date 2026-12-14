@@ -481,6 +481,25 @@ export const BoardExploreWidgetSchema = {
             minLength: 1,
             title: 'Title',
             default: 'Мой график'
+        },
+        duration_unit: {
+            type: 'string',
+            enum: ['auto', 'second', 'minute', 'hour', 'day'],
+            title: 'Duration Unit',
+            default: 'auto'
+        },
+        count_tick_step: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 1000000000,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Count Tick Step'
         }
     },
     additionalProperties: false,
@@ -1185,7 +1204,7 @@ export const ExploreCatalogSchema = {
         },
         intervals: {
             items: {
-                enum: [1, 5, 10, 15, 30, 60, 300, 900, 1800, 3600, 10800, 21600, 43200, 'day', 'week', 'month']
+                enum: [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 10800, 21600, 43200, 'day', 'week', 'month']
             },
             type: 'array',
             title: 'Intervals'
@@ -1300,7 +1319,7 @@ export const ExploreFieldSchema = {
         sources: {
             items: {
                 type: 'string',
-                enum: ['cases', 'events', 'transitions']
+                enum: ['cases', 'events', 'transitions', 'segments']
             },
             type: 'array',
             title: 'Sources'
@@ -1308,7 +1327,7 @@ export const ExploreFieldSchema = {
         operators: {
             items: {
                 type: 'string',
-                enum: ['eq', 'neq', 'contains', 'gte', 'lte', 'missing']
+                enum: ['eq', 'neq', 'contains', 'in', 'gte', 'lte', 'missing']
             },
             type: 'array',
             title: 'Operators'
@@ -1335,7 +1354,7 @@ export const ExploreFilterSchema = {
         },
         operator: {
             type: 'string',
-            enum: ['eq', 'neq', 'contains', 'gte', 'lte', 'missing'],
+            enum: ['eq', 'neq', 'contains', 'in', 'gte', 'lte', 'missing'],
             title: 'Operator'
         },
         value: {
@@ -1351,6 +1370,14 @@ export const ExploreFilterSchema = {
                 },
                 {
                     type: 'boolean'
+                },
+                {
+                    items: {
+                        type: 'string'
+                    },
+                    type: 'array',
+                    maxItems: 50,
+                    minItems: 1
                 },
                 {
                     type: 'null'
@@ -1381,7 +1408,7 @@ export const ExploreGroupSchema = {
         step: {
             anyOf: [
                 {
-                    enum: [1, 5, 10, 15, 30, 60, 300, 900, 1800, 3600, 10800, 21600, 43200, 'day', 'week', 'month']
+                    enum: [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 10800, 21600, 43200, 'day', 'week', 'month']
                 },
                 {
                     type: 'null'
@@ -1395,6 +1422,19 @@ export const ExploreGroupSchema = {
             minimum: 1,
             title: 'Bins',
             default: 10
+        },
+        bin_width_seconds: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 3153600000,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Bin Width Seconds'
         }
     },
     additionalProperties: false,
@@ -1407,13 +1447,23 @@ export const ExploreParamsSchema = {
     properties: {
         source: {
             type: 'string',
-            enum: ['cases', 'events', 'transitions'],
+            enum: ['cases', 'events', 'transitions', 'segments'],
             title: 'Source',
             default: 'cases'
         },
+        route_segment: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/RouteSegment'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         operation: {
             type: 'string',
-            enum: ['count', 'distinct_cases', 'sum', 'mean', 'median', 'p90', 'case_rate'],
+            enum: ['count', 'distinct_cases', 'distinct_routes', 'sum', 'mean', 'median', 'p90', 'case_rate'],
             title: 'Operation',
             default: 'count'
         },
@@ -2686,6 +2736,25 @@ export const PrivateUserCreateSchema = {
     type: 'object',
     required: ['email', 'password', 'full_name'],
     title: 'PrivateUserCreate'
+} as const;
+
+export const RouteSegmentSchema = {
+    properties: {
+        from_activity: {
+            type: 'string',
+            pattern: '\\S',
+            title: 'From Activity'
+        },
+        to_activity: {
+            type: 'string',
+            pattern: '\\S',
+            title: 'To Activity'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['from_activity', 'to_activity'],
+    title: 'RouteSegment'
 } as const;
 
 export const StartsDataSchema = {

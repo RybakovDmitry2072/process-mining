@@ -8,34 +8,82 @@ import {
   LogsService,
 } from "@/client"
 import { Timeline } from "../Cases"
-import { duration, number, percent } from "../model"
+import { number, percent } from "../model"
 import { DetailDrawer, Pager, Problem } from "../Shared"
+import {
+  automaticDurationUnit,
+  type DurationUnit,
+  durationAmount,
+  durationUnits,
+  type FixedDurationUnit,
+  formatDuration,
+} from "./format"
 import { statisticsRequest } from "./state"
 
-export function valueLabel(value: number | null, unit: ExploreData["unit"]) {
+export function resolvedDurationUnit(
+  data: ExploreData,
+  unit: DurationUnit = "auto",
+): FixedDurationUnit {
+  if (unit !== "auto") return unit
+  const max = data.rows.reduce(
+    (highest, row) =>
+      Math.max(
+        highest,
+        Math.abs(row.lower_bound ?? 0),
+        Math.abs(row.upper_bound ?? 0),
+        data.unit === "seconds" ? Math.abs(row.value ?? 0) : 0,
+      ),
+    0,
+  )
+  return automaticDurationUnit(max)
+}
+
+export function valueLabel(
+  value: number | null,
+  unit: ExploreData["unit"],
+  durationUnit: FixedDurationUnit,
+) {
   if (value === null) return "—"
-  if (unit === "seconds" && value >= 0) return duration(value)
+  if (unit === "seconds") return formatDuration(value, durationUnit)
   if (unit === "share") return percent(value)
   return number(value)
 }
 
-export function rowLabel(row: ExploreRow, short = false) {
+function periodLabel(value: string) {
+  const day = value.slice(0, 10).split("-").reverse().join(".")
+  return `${day} ${value.slice(11, 19)} ${value.endsWith("Z") ? "UTC" : value.slice(-6)}`
+}
+
+export function rowLabel(
+  row: ExploreRow,
+  short = false,
+  binUnit?: FixedDurationUnit,
+) {
+  if (binUnit && row.lower_bound != null && row.upper_bound != null) {
+    const range = `${durationAmount(row.lower_bound, binUnit)}–${durationAmount(row.upper_bound, binUnit)}`
+    return short ? range : `${range} ${durationUnits[binUnit].suffix}`
+  }
   const start = row.period_start
   if (!start) return row.label
-  const day = start.slice(0, 10).split("-").reverse().join(".")
+  if (!short) {
+    return row.period_end
+      ? `${periodLabel(start)} – ${periodLabel(row.period_end)}`
+      : periodLabel(start)
+  }
+  const date = start.slice(5, 10).split("-").reverse().join(".")
   const time = start.slice(11, 19)
-  return short
-    ? time === "00:00:00"
-      ? day.slice(0, 5)
-      : time
-    : `${day} ${time} ${start.endsWith("Z") ? "UTC" : start.slice(-6)}`
+  return time === "00:00:00" ? date : time
 }
 
 export function ExploreTable({
   data,
+  durationUnit,
+  binUnit,
   choose,
 }: {
   data: ExploreData
+  durationUnit: FixedDurationUnit
+  binUnit?: FixedDurationUnit
   choose?: (row: ExploreRow) => void
 }) {
   return (
@@ -60,13 +108,13 @@ export function ExploreTable({
                     type="button"
                     onClick={() => choose(row)}
                   >
-                    {rowLabel(row)}
+                    {rowLabel(row, false, binUnit)}
                   </button>
                 ) : (
                   rowLabel(row)
                 )}
               </td>
-              <td>{valueLabel(row.value, data.unit)}</td>
+              <td>{valueLabel(row.value, data.unit, durationUnit)}</td>
               <td>{number(row.observation_count)}</td>
               <td>{number(row.case_count)}</td>
               {data.unit === "share" && (
@@ -86,6 +134,7 @@ export function ExploreDetails({
   filters,
   widget,
   data,
+  durationBins,
   initialKey,
   close,
 }: {
@@ -94,9 +143,12 @@ export function ExploreDetails({
   filters: AnalysisFilters
   widget: BoardExploreWidget
   data: ExploreData
+  durationBins: boolean
   initialKey?: string
   close: () => void
 }) {
+  const durationUnit = resolvedDurationUnit(data, widget.duration_unit)
+  const binUnit = durationBins ? durationUnit : undefined
   const [selected, setSelected] = useState(() =>
     data.rows.find((row) => row.key === initialKey),
   )
@@ -152,7 +204,7 @@ export function ExploreDetails({
             >
               К данным карточки
             </button>
-            <p>{rowLabel(selected)}</p>
+            <p>{rowLabel(selected, false, binUnit)}</p>
             {result.isError && (
               <Problem
                 error={result.error}
@@ -189,6 +241,8 @@ export function ExploreDetails({
         ) : (
           <ExploreTable
             data={data}
+            durationUnit={durationUnit}
+            binUnit={binUnit}
             choose={(row) => {
               setSelected(row)
               setPage(1)

@@ -247,8 +247,11 @@
 }
 .pm-stat-tooltip {
   position: absolute;
-  inset: 0 0 auto auto;
-  max-width: 100%;
+  grid-column: 2;
+  grid-row: 1;
+  inset: 0 0 auto;
+  width: fit-content;
+  margin-inline-start: auto;
   overflow-wrap: anywhere;
   background: var(--pm-navy);
   color: white;
@@ -376,6 +379,14 @@
 .pm-explore-condition {
   border-bottom: 1px solid var(--pm-line);
   padding-block: 4px 10px;
+}
+.pm-explore-condition textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--pm-line);
+  border-radius: 6px;
+  resize: vertical;
 }
 .pm-explore-table {
   min-width: 0;
