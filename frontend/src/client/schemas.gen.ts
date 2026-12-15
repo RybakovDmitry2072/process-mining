@@ -1055,6 +1055,63 @@ export const CatalogWidgetSchema = {
     title: 'CatalogWidget'
 } as const;
 
+export const ColumnDefinitionSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        data_type: {
+            '$ref': '#/components/schemas/DataModelColumnType'
+        },
+        nullable: {
+            type: 'boolean',
+            title: 'Nullable'
+        },
+        is_key: {
+            type: 'boolean',
+            title: 'Is Key'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'data_type', 'nullable', 'is_key'],
+    title: 'ColumnDefinition'
+} as const;
+
+export const ColumnDetailsSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        data_type: {
+            '$ref': '#/components/schemas/DataModelColumnType'
+        },
+        nullable: {
+            type: 'boolean',
+            title: 'Nullable'
+        },
+        is_key: {
+            type: 'boolean',
+            title: 'Is Key'
+        },
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'data_type', 'nullable', 'is_key', 'id'],
+    title: 'ColumnDetails'
+} as const;
+
 export const ColumnTypeSchema = {
     properties: {
         data_type: {
@@ -1079,6 +1136,44 @@ export const ColumnTypeSchema = {
     title: 'ColumnType'
 } as const;
 
+export const ColumnUpdateSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        data_type: {
+            '$ref': '#/components/schemas/DataModelColumnType'
+        },
+        nullable: {
+            type: 'boolean',
+            title: 'Nullable'
+        },
+        is_key: {
+            type: 'boolean',
+            title: 'Is Key'
+        },
+        id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Id'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'data_type', 'nullable', 'is_key'],
+    title: 'ColumnUpdate'
+} as const;
+
 export const CsvSourceSchema = {
     properties: {
         delimiter: {
@@ -1097,6 +1192,59 @@ export const CsvSourceSchema = {
     additionalProperties: false,
     type: 'object',
     title: 'CsvSource'
+} as const;
+
+export const DataModelColumnTypeSchema = {
+    type: 'string',
+    enum: ['string', 'integer', 'number', 'boolean', 'date', 'datetime'],
+    title: 'DataModelColumnType'
+} as const;
+
+export const DataModelDetailsSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        },
+        tables: {
+            items: {
+                '$ref': '#/components/schemas/TableDetails'
+            },
+            type: 'array',
+            title: 'Tables'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'id', 'tables'],
+    title: 'DataModelDetails'
+} as const;
+
+export const DataModelItemSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'id'],
+    title: 'DataModelItem'
 } as const;
 
 export const EventMappingSchema = {
@@ -2413,6 +2561,21 @@ export const MessageSchema = {
     title: 'Message'
 } as const;
 
+export const ModelNameSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name'],
+    title: 'ModelName'
+} as const;
+
 export const NewPasswordSchema = {
     properties: {
         id: {
@@ -2434,6 +2597,29 @@ export const NewPasswordSchema = {
     type: 'object',
     required: ['token', 'new_password'],
     title: 'NewPassword'
+} as const;
+
+export const NewTableSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        columns: {
+            items: {
+                '$ref': '#/components/schemas/ColumnDefinition'
+            },
+            type: 'array',
+            minItems: 1,
+            title: 'Columns'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'columns'],
+    title: 'NewTable'
 } as const;
 
 export const PrecedenceRequestSchema = {
@@ -3103,6 +3289,65 @@ export const StatisticsResponseSchema = {
     type: 'object',
     required: ['timezone', 'widgets'],
     title: 'StatisticsResponse'
+} as const;
+
+export const TableDetailsSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        },
+        revision: {
+            type: 'integer',
+            title: 'Revision'
+        },
+        columns: {
+            items: {
+                '$ref': '#/components/schemas/ColumnDetails'
+            },
+            type: 'array',
+            title: 'Columns'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'id', 'revision', 'columns'],
+    title: 'TableDetails'
+} as const;
+
+export const TableUpdateSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 1,
+            title: 'Revision'
+        },
+        columns: {
+            items: {
+                '$ref': '#/components/schemas/ColumnUpdate'
+            },
+            type: 'array',
+            minItems: 1,
+            title: 'Columns'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'revision', 'columns'],
+    title: 'TableUpdate'
 } as const;
 
 export const TokenSchema = {

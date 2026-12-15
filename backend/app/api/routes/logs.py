@@ -20,15 +20,15 @@ from app.api.schemas.logs import (
     VariantSearchRequest,
     VariantSearchResponse,
 )
-from app.services.event_logs import (
+from app.services.analysis.cases import load_case_timeline, search_log_cases
+from app.services.analysis.event_logs import (
     analyze_event_log,
     get_owned_log,
     list_log_activities,
     list_owned_logs,
     search_event_log_variants,
 )
-from app.services.process_cases import load_case_timeline, search_log_cases
-from app.services.process_rules import (
+from app.services.analysis.rules import (
     analyze_log_rules,
     summarize_precedence,
     summarize_transition_sla,

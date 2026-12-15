@@ -59,6 +59,32 @@ class User(UserBase, table=True):
 
 
 # Database model, database table inferred from class name
+class DataModel(Base, table=True):
+    owner_id: uuid.UUID = Field(foreign_key="users.id", ondelete="CASCADE", index=True)
+    name: str = Field(max_length=120)
+
+
+class DataModelTable(Base, table=True):
+    __table_args__ = (
+        UniqueConstraint("model_id", "name", name="uq_data_model_tables_name"),
+    )
+
+    model_id: uuid.UUID = Field(foreign_key="data_models.id", ondelete="CASCADE")
+    name: str = Field(max_length=120)
+    revision: int = 1
+
+
+class DataModelColumn(Base, table=True):
+    table_id: uuid.UUID = Field(
+        foreign_key="data_model_tables.id", ondelete="CASCADE", index=True
+    )
+    name: str = Field(max_length=120)
+    data_type: str = Field(max_length=16)
+    nullable: bool
+    is_key: bool
+    position: int
+
+
 class ImportDraft(Base, table=True):
     owner_id: uuid.UUID = Field(
         foreign_key="users.id",

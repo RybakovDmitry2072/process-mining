@@ -29,22 +29,25 @@ from app.api.schemas.exploration import (
 from app.api.schemas.imports_drafts import CellValue
 from app.core.workers import run_heavy_work
 from app.models import Case, Event, EventLog
-from app.services.event_logs import (
+from app.services.analysis.event_logs import (
     load_case_attributes,
     load_log_events,
     release_log_read_transaction,
 )
-from app.services.exploration_fields import InvalidExploration, parse_timestamp
-from app.services.exploration_intervals import (
-    TimeBuckets,
-    histogram_bin_index,
-    histogram_bounds,
-)
-from app.services.process_analysis import (
+from app.services.analysis.process import (
     CaseAttributes,
     CaseTrace,
     iter_filtered_cases,
     stable_id,
+)
+from app.services.statistics.exploration.fields import (
+    InvalidExploration,
+    parse_timestamp,
+)
+from app.services.statistics.exploration.intervals import (
+    TimeBuckets,
+    histogram_bin_index,
+    histogram_bounds,
 )
 
 MAX_POINTS = 2000

@@ -3,7 +3,173 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsListActivitiesData, LogsListActivitiesResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsEvaluateTransitionSlaData, LogsEvaluateTransitionSlaResponse, LogsEvaluatePrecedenceData, LogsEvaluatePrecedenceResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
+import type { DataModelsListDataModelsResponse, DataModelsCreateDataModelData, DataModelsCreateDataModelResponse, DataModelsGetDataModelData, DataModelsGetDataModelResponse, DataModelsRenameDataModelData, DataModelsRenameDataModelResponse, DataModelsDeleteDataModelData, DataModelsDeleteDataModelResponse, DataModelsCreateModelTableData, DataModelsCreateModelTableResponse, DataModelsUpdateModelTableData, DataModelsUpdateModelTableResponse, DataModelsDeleteModelTableData, DataModelsDeleteModelTableResponse, ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsListActivitiesData, LogsListActivitiesResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsEvaluateTransitionSlaData, LogsEvaluateTransitionSlaResponse, LogsEvaluatePrecedenceData, LogsEvaluatePrecedenceResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
+
+export class DataModelsService {
+    /**
+     * List Data Models
+     * @returns DataModelItem Successful Response
+     * @throws ApiError
+     */
+    public static listDataModels(): CancelablePromise<DataModelsListDataModelsResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/data-models'
+        });
+    }
+
+    /**
+     * Create Data Model
+     * @param data The data for the request.
+     * @param data.requestBody
+     * @returns DataModelItem Successful Response
+     * @throws ApiError
+     */
+    public static createDataModel(data: DataModelsCreateDataModelData): CancelablePromise<DataModelsCreateDataModelResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/data-models',
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Get Data Model
+     * @param data The data for the request.
+     * @param data.modelId
+     * @returns DataModelDetails Successful Response
+     * @throws ApiError
+     */
+    public static getDataModel(data: DataModelsGetDataModelData): CancelablePromise<DataModelsGetDataModelResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/data-models/{model_id}',
+            path: {
+                model_id: data.modelId
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Rename Data Model
+     * @param data The data for the request.
+     * @param data.modelId
+     * @param data.requestBody
+     * @returns DataModelItem Successful Response
+     * @throws ApiError
+     */
+    public static renameDataModel(data: DataModelsRenameDataModelData): CancelablePromise<DataModelsRenameDataModelResponse> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/api/v1/data-models/{model_id}',
+            path: {
+                model_id: data.modelId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Delete Data Model
+     * @param data The data for the request.
+     * @param data.modelId
+     * @returns void Successful Response
+     * @throws ApiError
+     */
+    public static deleteDataModel(data: DataModelsDeleteDataModelData): CancelablePromise<DataModelsDeleteDataModelResponse> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/api/v1/data-models/{model_id}',
+            path: {
+                model_id: data.modelId
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Create Model Table
+     * @param data The data for the request.
+     * @param data.modelId
+     * @param data.requestBody
+     * @returns TableDetails Successful Response
+     * @throws ApiError
+     */
+    public static createModelTable(data: DataModelsCreateModelTableData): CancelablePromise<DataModelsCreateModelTableResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/data-models/{model_id}/tables',
+            path: {
+                model_id: data.modelId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Update Model Table
+     * @param data The data for the request.
+     * @param data.modelId
+     * @param data.tableId
+     * @param data.requestBody
+     * @returns TableDetails Successful Response
+     * @throws ApiError
+     */
+    public static updateModelTable(data: DataModelsUpdateModelTableData): CancelablePromise<DataModelsUpdateModelTableResponse> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/api/v1/data-models/{model_id}/tables/{table_id}',
+            path: {
+                model_id: data.modelId,
+                table_id: data.tableId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Delete Model Table
+     * @param data The data for the request.
+     * @param data.modelId
+     * @param data.tableId
+     * @returns void Successful Response
+     * @throws ApiError
+     */
+    public static deleteModelTable(data: DataModelsDeleteModelTableData): CancelablePromise<DataModelsDeleteModelTableResponse> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/api/v1/data-models/{model_id}/tables/{table_id}',
+            path: {
+                model_id: data.modelId,
+                table_id: data.tableId
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+}
 
 export class ImportsService {
     /**

@@ -11,7 +11,7 @@ from starlette.middleware.cors import CORSMiddleware
 from app.api.main import api_router
 from app.core.config import settings
 from app.core.db import engine
-from app.services.import_jobs import import_worker
+from app.services.imports.jobs import import_worker
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:

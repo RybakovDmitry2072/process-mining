@@ -13,9 +13,9 @@ from app.api.schemas.imports_drafts import (
 from app.core.config import settings
 from app.core.workers import run_heavy_work
 from app.models import ImportDraft
-from app.services.import_commit import ImportAlreadyCommitted, existing_log
-from app.services.import_preview import parse_import
-from app.services.import_xlsx import XlsxReadError, xlsx_sheet_names
+from app.services.imports.commit import ImportAlreadyCommitted, existing_log
+from app.services.imports.preview import parse_import
+from app.services.imports.xlsx import XlsxReadError, xlsx_sheet_names
 
 
 class ImportUploadFailed(ValueError):

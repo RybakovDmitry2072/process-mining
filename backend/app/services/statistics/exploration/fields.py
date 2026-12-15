@@ -19,7 +19,7 @@ from app.api.schemas.exploration import (
 from app.api.schemas.imports_drafts import ImportPreviewRequest
 from app.core.workers import run_heavy_work
 from app.models import EventLog, ImportDraft
-from app.services.import_preview import open_import_rows
+from app.services.imports.preview import open_import_rows
 
 ALL_SOURCES: list[ExploreSource] = ["cases", "events", "transitions", "segments"]
 

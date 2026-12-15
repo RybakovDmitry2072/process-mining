@@ -15,8 +15,8 @@ from app.api.schemas.logs import (
 )
 from app.core.workers import run_heavy_work
 from app.models import Event, EventLog
-from app.services.event_logs import load_analysis_inputs
-from app.services.process_analysis import (
+from app.services.analysis.event_logs import load_analysis_inputs
+from app.services.analysis.process import (
     CaseAttributes,
     CaseTrace,
     Transition,

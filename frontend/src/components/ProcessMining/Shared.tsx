@@ -19,9 +19,14 @@ export function MiningHeader() {
       <Link to="/" className="pm-brand">
         <span>PM</span> Process Mining
       </Link>
-      <Link to="/logs" className="pm-nav-current">
-        Журналы
-      </Link>
+      <nav className="pm-main-nav" aria-label="Основная навигация">
+        <Link to="/logs" className="pm-main-nav-link">
+          Журналы
+        </Link>
+        <Link to="/data-models" className="pm-main-nav-link">
+          Модели данных
+        </Link>
+      </nav>
       <div className="pm-spacer" />
       <UserMenu />
     </header>

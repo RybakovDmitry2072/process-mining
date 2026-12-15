@@ -19,7 +19,10 @@ import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
 import { Route as LayoutImportRouteImport } from './routes/_layout/import'
 import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
 import { Route as LayoutLogsIndexRouteImport } from './routes/_layout/logs.index'
+import { Route as LayoutDataModelsIndexRouteImport } from './routes/_layout/data-models.index'
 import { Route as LayoutLogsLogIdRouteImport } from './routes/_layout/logs.$logId'
+import { Route as LayoutDataModelsNewRouteImport } from './routes/_layout/data-models.new'
+import { Route as LayoutDataModelsModelIdRouteImport } from './routes/_layout/data-models.$modelId'
 
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
@@ -70,9 +73,24 @@ const LayoutLogsIndexRoute = LayoutLogsIndexRouteImport.update({
   path: '/logs/',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutDataModelsIndexRoute = LayoutDataModelsIndexRouteImport.update({
+  id: '/data-models/',
+  path: '/data-models/',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutLogsLogIdRoute = LayoutLogsLogIdRouteImport.update({
   id: '/logs/$logId',
   path: '/logs/$logId',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutDataModelsNewRoute = LayoutDataModelsNewRouteImport.update({
+  id: '/data-models/new',
+  path: '/data-models/new',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutDataModelsModelIdRoute = LayoutDataModelsModelIdRouteImport.update({
+  id: '/data-models/$modelId',
+  path: '/data-models/$modelId',
   getParentRoute: () => LayoutRoute,
 } as any)
 
@@ -85,7 +103,10 @@ export interface FileRoutesByFullPath {
   '/admin': typeof LayoutAdminRoute
   '/import': typeof LayoutImportRoute
   '/settings': typeof LayoutSettingsRoute
+  '/data-models/$modelId': typeof LayoutDataModelsModelIdRoute
+  '/data-models/new': typeof LayoutDataModelsNewRoute
   '/logs/$logId': typeof LayoutLogsLogIdRoute
+  '/data-models': typeof LayoutDataModelsIndexRoute
   '/logs': typeof LayoutLogsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -97,7 +118,10 @@ export interface FileRoutesByTo {
   '/admin': typeof LayoutAdminRoute
   '/import': typeof LayoutImportRoute
   '/settings': typeof LayoutSettingsRoute
+  '/data-models/$modelId': typeof LayoutDataModelsModelIdRoute
+  '/data-models/new': typeof LayoutDataModelsNewRoute
   '/logs/$logId': typeof LayoutLogsLogIdRoute
+  '/data-models': typeof LayoutDataModelsIndexRoute
   '/logs': typeof LayoutLogsIndexRoute
 }
 export interface FileRoutesById {
@@ -111,7 +135,10 @@ export interface FileRoutesById {
   '/_layout/admin': typeof LayoutAdminRoute
   '/_layout/import': typeof LayoutImportRoute
   '/_layout/settings': typeof LayoutSettingsRoute
+  '/_layout/data-models/$modelId': typeof LayoutDataModelsModelIdRoute
+  '/_layout/data-models/new': typeof LayoutDataModelsNewRoute
   '/_layout/logs/$logId': typeof LayoutLogsLogIdRoute
+  '/_layout/data-models/': typeof LayoutDataModelsIndexRoute
   '/_layout/logs/': typeof LayoutLogsIndexRoute
 }
 export interface FileRouteTypes {
@@ -125,7 +152,10 @@ export interface FileRouteTypes {
     | '/admin'
     | '/import'
     | '/settings'
+    | '/data-models/$modelId'
+    | '/data-models/new'
     | '/logs/$logId'
+    | '/data-models'
     | '/logs'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -137,7 +167,10 @@ export interface FileRouteTypes {
     | '/admin'
     | '/import'
     | '/settings'
+    | '/data-models/$modelId'
+    | '/data-models/new'
     | '/logs/$logId'
+    | '/data-models'
     | '/logs'
   id:
     | '__root__'
@@ -150,7 +183,10 @@ export interface FileRouteTypes {
     | '/_layout/admin'
     | '/_layout/import'
     | '/_layout/settings'
+    | '/_layout/data-models/$modelId'
+    | '/_layout/data-models/new'
     | '/_layout/logs/$logId'
+    | '/_layout/data-models/'
     | '/_layout/logs/'
   fileRoutesById: FileRoutesById
 }
@@ -235,11 +271,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutLogsIndexRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/data-models/': {
+      id: '/_layout/data-models/'
+      path: '/data-models'
+      fullPath: '/data-models'
+      preLoaderRoute: typeof LayoutDataModelsIndexRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/logs/$logId': {
       id: '/_layout/logs/$logId'
       path: '/logs/$logId'
       fullPath: '/logs/$logId'
       preLoaderRoute: typeof LayoutLogsLogIdRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/data-models/new': {
+      id: '/_layout/data-models/new'
+      path: '/data-models/new'
+      fullPath: '/data-models/new'
+      preLoaderRoute: typeof LayoutDataModelsNewRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/data-models/$modelId': {
+      id: '/_layout/data-models/$modelId'
+      path: '/data-models/$modelId'
+      fullPath: '/data-models/$modelId'
+      preLoaderRoute: typeof LayoutDataModelsModelIdRouteImport
       parentRoute: typeof LayoutRoute
     }
   }
@@ -249,7 +306,10 @@ interface LayoutRouteChildren {
   LayoutAdminRoute: typeof LayoutAdminRoute
   LayoutImportRoute: typeof LayoutImportRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
+  LayoutDataModelsModelIdRoute: typeof LayoutDataModelsModelIdRoute
+  LayoutDataModelsNewRoute: typeof LayoutDataModelsNewRoute
   LayoutLogsLogIdRoute: typeof LayoutLogsLogIdRoute
+  LayoutDataModelsIndexRoute: typeof LayoutDataModelsIndexRoute
   LayoutLogsIndexRoute: typeof LayoutLogsIndexRoute
 }
 
@@ -257,7 +317,10 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutAdminRoute: LayoutAdminRoute,
   LayoutImportRoute: LayoutImportRoute,
   LayoutSettingsRoute: LayoutSettingsRoute,
+  LayoutDataModelsModelIdRoute: LayoutDataModelsModelIdRoute,
+  LayoutDataModelsNewRoute: LayoutDataModelsNewRoute,
   LayoutLogsLogIdRoute: LayoutLogsLogIdRoute,
+  LayoutDataModelsIndexRoute: LayoutDataModelsIndexRoute,
   LayoutLogsIndexRoute: LayoutLogsIndexRoute,
 }
 

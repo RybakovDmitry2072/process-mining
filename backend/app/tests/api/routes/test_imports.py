@@ -24,7 +24,9 @@ from app.core.config import settings
 from app.core.db import create_database_engine
 from app.main import app
 from app.models import Case, Event, EventLog, ImportDraft
-from app.services import event_logs, import_commit, import_jobs
+from app.services.analysis import event_logs
+from app.services.imports import commit as import_commit
+from app.services.imports import jobs as import_jobs
 from app.tests.conftest import isolated_database_url
 
 API = settings.API_V1_STR

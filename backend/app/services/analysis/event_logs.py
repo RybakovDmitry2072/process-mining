@@ -16,12 +16,12 @@ from app.api.schemas.logs import (
 )
 from app.core.workers import run_heavy_work
 from app.models import Case, Event, EventLog, ImportDraft
-from app.services.process_analysis import (
+from app.services.analysis.process import (
     CaseAttributes,
     build_analysis,
     iter_filtered_cases,
 )
-from app.services.process_variants import search_variants
+from app.services.analysis.variants import search_variants
 
 
 async def get_owned_log(

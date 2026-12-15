@@ -224,12 +224,35 @@ export type CatalogWidget = {
 
 export type type = 'kpi' | 'case_starts' | 'case_duration_histogram' | 'activity_frequency' | 'top_variants' | 'case_attribute';
 
+export type ColumnDefinition = {
+    name: string;
+    data_type: DataModelColumnType;
+    nullable: boolean;
+    is_key: boolean;
+};
+
+export type ColumnDetails = {
+    name: string;
+    data_type: DataModelColumnType;
+    nullable: boolean;
+    is_key: boolean;
+    id: string;
+};
+
 export type ColumnType = {
     data_type: 'string' | 'integer' | 'number' | 'boolean' | 'datetime';
     datetime_format?: (string | null);
 };
 
 export type data_type = 'string' | 'integer' | 'number' | 'boolean' | 'datetime';
+
+export type ColumnUpdate = {
+    name: string;
+    data_type: DataModelColumnType;
+    nullable: boolean;
+    is_key: boolean;
+    id?: (string | null);
+};
 
 export type CsvSource = {
     delimiter?: ',' | ';' | '	';
@@ -239,6 +262,19 @@ export type CsvSource = {
 export type delimiter = ',' | ';' | '	';
 
 export type encoding = 'utf-8' | 'windows-1251';
+
+export type DataModelColumnType = 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime';
+
+export type DataModelDetails = {
+    name: string;
+    id: string;
+    tables: Array<TableDetails>;
+};
+
+export type DataModelItem = {
+    name: string;
+    id: string;
+};
 
 export type EventMapping = {
     case_id: number;
@@ -535,10 +571,19 @@ export type Message = {
     message: string;
 };
 
+export type ModelName = {
+    name: string;
+};
+
 export type NewPassword = {
     id?: string;
     token: string;
     new_password: string;
+};
+
+export type NewTable = {
+    name: string;
+    columns: Array<ColumnDefinition>;
 };
 
 export type PrecedenceRequest = {
@@ -656,6 +701,19 @@ export type StatisticsQuery = {
 export type StatisticsResponse = {
     timezone: string;
     widgets: Array<(KPIResult | StartsResult | HistogramResult | ActivityResult | VariantsResult | AttributeResult | ExploreResult)>;
+};
+
+export type TableDetails = {
+    name: string;
+    id: string;
+    revision: number;
+    columns: Array<ColumnDetails>;
+};
+
+export type TableUpdate = {
+    name: string;
+    revision: number;
+    columns: Array<ColumnUpdate>;
 };
 
 export type Token = {
@@ -826,6 +884,55 @@ export type Viewport = {
 export type XlsxSource = {
     sheet_name: string;
 };
+
+export type DataModelsListDataModelsResponse = (Array<DataModelItem>);
+
+export type DataModelsCreateDataModelData = {
+    requestBody: ModelName;
+};
+
+export type DataModelsCreateDataModelResponse = (DataModelItem);
+
+export type DataModelsGetDataModelData = {
+    modelId: string;
+};
+
+export type DataModelsGetDataModelResponse = (DataModelDetails);
+
+export type DataModelsRenameDataModelData = {
+    modelId: string;
+    requestBody: ModelName;
+};
+
+export type DataModelsRenameDataModelResponse = (DataModelItem);
+
+export type DataModelsDeleteDataModelData = {
+    modelId: string;
+};
+
+export type DataModelsDeleteDataModelResponse = (void);
+
+export type DataModelsCreateModelTableData = {
+    modelId: string;
+    requestBody: NewTable;
+};
+
+export type DataModelsCreateModelTableResponse = (TableDetails);
+
+export type DataModelsUpdateModelTableData = {
+    modelId: string;
+    requestBody: TableUpdate;
+    tableId: string;
+};
+
+export type DataModelsUpdateModelTableResponse = (TableDetails);
+
+export type DataModelsDeleteModelTableData = {
+    modelId: string;
+    tableId: string;
+};
+
+export type DataModelsDeleteModelTableResponse = (void);
 
 export type ImportsGetImportJobData = {
     jobId: string;

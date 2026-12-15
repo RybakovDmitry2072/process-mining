@@ -21,20 +21,20 @@ from app.api.schemas.statistics import (
     StatisticsResponse,
 )
 from app.models import EventLog
-from app.services.event_logs import get_owned_log
-from app.services.exploration import query_drill
-from app.services.exploration_fields import (
-    InvalidExploration,
-    explore_catalog,
-    explore_fields,
-)
-from app.services.process_statistics import StatisticsRangeTooLarge, query_statistics
-from app.services.statistics_boards import (
+from app.services.analysis.event_logs import get_owned_log
+from app.services.statistics.boards import (
     build_catalog,
     case_attribute_names,
     load_statistics_board,
     save_statistics_board,
 )
+from app.services.statistics.exploration.charts import query_drill
+from app.services.statistics.exploration.fields import (
+    InvalidExploration,
+    explore_catalog,
+    explore_fields,
+)
+from app.services.statistics.query import StatisticsRangeTooLarge, query_statistics
 
 router = APIRouter(
     prefix="/logs/{log_id}/statistics",

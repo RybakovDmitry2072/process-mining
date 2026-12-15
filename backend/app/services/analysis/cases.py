@@ -14,11 +14,11 @@ from app.api.schemas.logs import (
 )
 from app.core.workers import run_heavy_work
 from app.models import Case, Event, EventLog
-from app.services.event_logs import (
+from app.services.analysis.event_logs import (
     load_filter_attributes,
     release_log_read_transaction,
 )
-from app.services.process_analysis import (
+from app.services.analysis.process import (
     CaseTrace,
     event_order_key,
     iter_filtered_cases,

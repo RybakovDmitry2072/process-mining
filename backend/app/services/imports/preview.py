@@ -21,7 +21,7 @@ from app.api.schemas.imports_drafts import (
     PreviewRow,
     XlsxSource,
 )
-from app.services.import_xlsx import XlsxReadError, open_xlsx_rows
+from app.services.imports.xlsx import XlsxReadError, open_xlsx_rows
 
 TIME_ROLES = ("occurred_at", "started_at", "ended_at")
 REQUIRED_ROLES = {"case_id", "activity"}

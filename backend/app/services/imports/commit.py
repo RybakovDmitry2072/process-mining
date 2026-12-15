@@ -18,7 +18,7 @@ from app.api.schemas.imports_drafts import (
 )
 from app.core.workers import run_heavy_work
 from app.models import Case, Event, EventLog, ImportDraft
-from app.services.import_preview import ROLE_TYPES, InvalidPreview, parse_import
+from app.services.imports.preview import ROLE_TYPES, InvalidPreview, parse_import
 
 
 class InvalidEventRows(InvalidPreview):

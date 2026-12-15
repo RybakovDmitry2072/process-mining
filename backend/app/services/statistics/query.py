@@ -50,18 +50,21 @@ from app.api.schemas.statistics import (
 )
 from app.core.workers import run_heavy_work
 from app.models import Event, EventLog
-from app.services.event_logs import (
+from app.services.analysis.event_logs import (
     load_case_attributes,
     load_log_events,
     release_log_read_transaction,
 )
-from app.services.exploration import ChartCalculation, records
-from app.services.exploration_intervals import histogram_bin_index, histogram_bounds
-from app.services.process_analysis import (
+from app.services.analysis.process import (
     CaseAttributes,
     CaseTrace,
     iter_filtered_cases,
     stable_id,
+)
+from app.services.statistics.exploration.charts import ChartCalculation, records
+from app.services.statistics.exploration.intervals import (
+    histogram_bin_index,
+    histogram_bounds,
 )
 
 MAX_PERIODS = 5000

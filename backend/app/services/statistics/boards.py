@@ -19,7 +19,7 @@ from app.api.schemas.statistics import (
 )
 from app.core.workers import run_heavy_work
 from app.models import EventLog, ImportDraft, LogStatisticsBoard
-from app.services.import_preview import open_import_rows
+from app.services.imports.preview import open_import_rows
 
 
 async def load_statistics_board(

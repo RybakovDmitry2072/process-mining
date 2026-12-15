@@ -8,7 +8,7 @@ from app.api.schemas.logs import (
     VariantSearchResponse,
     VariantSearchSummary,
 )
-from app.services.process_analysis import CaseTrace, iter_variant_items
+from app.services.analysis.process import CaseTrace, iter_variant_items
 
 
 def within_bounds(

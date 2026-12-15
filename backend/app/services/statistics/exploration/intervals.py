@@ -5,7 +5,7 @@ from math import floor
 from zoneinfo import ZoneInfo
 
 from app.api.schemas.exploration import MAX_EXPLORE_BINS, ExploreInterval
-from app.services.exploration_fields import InvalidExploration
+from app.services.statistics.exploration.fields import InvalidExploration
 
 
 @dataclass(frozen=True)
