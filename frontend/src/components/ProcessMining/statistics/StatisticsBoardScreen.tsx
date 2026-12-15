@@ -274,6 +274,8 @@ function BoardEditor({
                   title="Фильтры статистики"
                   filters={board.filters ?? {}}
                   activities={activities}
+                  attributeNames={catalog.data?.case_attributes}
+                  attributeFields={explore?.fields}
                   close={close}
                   apply={(filters) => {
                     change((current) => ({ ...current, filters }))

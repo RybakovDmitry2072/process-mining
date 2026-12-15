@@ -1,5 +1,5 @@
 import type { ExploreField } from "@/client"
-import { Select } from "./ExploreFilters"
+import { ChoiceField } from "../ChoiceField"
 
 export type PeriodInput = { from: string; to: string }
 
@@ -21,7 +21,7 @@ export function ExplorePeriodFields({
   return (
     <fieldset className="pm-explore-conditions">
       <legend>Период карточки ({timezone})</legend>
-      <Select
+      <ChoiceField
         title="Период по"
         value={periodField}
         options={fields

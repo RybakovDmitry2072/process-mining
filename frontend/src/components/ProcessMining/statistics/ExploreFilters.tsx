@@ -1,5 +1,10 @@
 import { type ReactNode, useState } from "react"
 import type { ExploreField, ExploreFilter } from "@/client"
+import { ChoiceField } from "../ChoiceField"
+import {
+  ConditionValuePicker,
+  conditionValueList,
+} from "./ConditionValuePicker"
 import {
   automaticDurationUnit,
   durationUnits,
@@ -17,45 +22,6 @@ const operators = {
 }
 function utcInput(value: string | null | undefined) {
   return value ? new Date(value).toISOString().slice(0, 19) : ""
-}
-
-export function Select<T extends string>({
-  title,
-  value,
-  options,
-  onChange,
-}: {
-  title: string
-  value: T | ""
-  options: [T, string][]
-  onChange: (value: T) => void
-}) {
-  return (
-    <label className="pm-field">
-      {title}
-      <select
-        value={value}
-        required
-        onChange={(event) => {
-          const option = options.find(
-            ([key]) => key === event.currentTarget.value,
-          )
-          if (option) onChange(option[0])
-        }}
-      >
-        {!value && (
-          <option value="" disabled>
-            Выберите значение
-          </option>
-        )}
-        {options.map(([key, label]) => (
-          <option key={key} value={key}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
 }
 
 function defaults(field: ExploreField): ExploreFilter {
@@ -105,7 +71,7 @@ function DurationCondition({
           }}
         />
       </label>
-      <Select
+      <ChoiceField
         title="Единица значения"
         value={unit}
         options={durationOptions}
@@ -115,17 +81,11 @@ function DurationCondition({
   )
 }
 
-const operationFields = new Set([
-  "event.activity",
-  "transition.from",
-  "transition.to",
-  "case.activity",
-])
-
 export function Conditions({
   title,
   fields,
-  activities,
+  logId,
+  operations,
   children,
   conditions,
   update,
@@ -133,7 +93,8 @@ export function Conditions({
   title: string
   children?: ReactNode
   fields: ExploreField[]
-  activities: string[]
+  logId: string
+  operations: { route: string[]; other: string[] }
   conditions: ExploreFilter[]
   update: (conditions: ExploreFilter[]) => void
 }) {
@@ -144,10 +105,7 @@ export function Conditions({
       {conditions.map((condition, index) => {
         const field = fields.find((spec) => spec.id === condition.field)
         if (!field) return null
-        const suggestions =
-          operationFields.has(field.id) && activities.length > 0
-            ? `statistics-${title.replace(/ /g, "-")}-${index}`
-            : undefined
+        const valueList = conditionValueList(field.id, condition.operator)
         const updateRule = (replacement: ExploreFilter) =>
           update(
             conditions.map((rule, position) =>
@@ -159,7 +117,7 @@ export function Conditions({
             className="pm-explore-condition"
             key={`${index}-${condition.field}`}
           >
-            <Select
+            <ChoiceField
               title="Поле условия"
               value={condition.field}
               options={fields.map(({ id, label }) => [id, label])}
@@ -168,7 +126,7 @@ export function Conditions({
                 if (next) updateRule(defaults(next))
               }}
             />
-            <Select
+            <ChoiceField
               title="Оператор"
               value={condition.operator}
               options={field.operators.map((id) => [id, operators[id]])}
@@ -192,7 +150,16 @@ export function Conditions({
               }
             />
             {condition.operator !== "missing" &&
-              (condition.operator === "in" ? (
+              (valueList ? (
+                <ConditionValuePicker
+                  key={condition.operator}
+                  logId={logId}
+                  kind={valueList}
+                  operations={operations}
+                  condition={condition}
+                  update={(value) => updateRule({ ...condition, value })}
+                />
+              ) : condition.operator === "in" ? (
                 <label className="pm-field">
                   Значения (по одному на строку)
                   <textarea
@@ -212,7 +179,7 @@ export function Conditions({
                   />
                 </label>
               ) : field.kind === "boolean" ? (
-                <Select
+                <ChoiceField
                   title="Значение"
                   value={condition.value === false ? "false" : "true"}
                   options={[
@@ -233,7 +200,6 @@ export function Conditions({
                   {field.kind === "datetime" ? "Значение (UTC)" : "Значение"}
                   <input
                     required
-                    list={suggestions}
                     type={
                       field.kind === "number"
                         ? "number"
@@ -266,13 +232,6 @@ export function Conditions({
                       })
                     }}
                   />
-                  {suggestions && (
-                    <datalist id={suggestions}>
-                      {activities.map((activity) => (
-                        <option key={activity} value={activity} />
-                      ))}
-                    </datalist>
-                  )}
                 </label>
               ))}
             <button

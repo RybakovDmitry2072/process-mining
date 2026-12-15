@@ -1,6 +1,6 @@
 import type { ExploreCatalog, ExploreField, ExploreParams } from "@/client"
+import { ChoiceField } from "../ChoiceField"
 import { exploreOperations } from "./catalog"
-import { Select } from "./ExploreFilters"
 import { changeSource, numeric, sources } from "./exploreCard"
 import { RouteSegmentFields } from "./RouteSegmentFields"
 
@@ -34,7 +34,7 @@ export function ExploreDataSettings({
   return (
     <fieldset className="pm-explore-conditions">
       <legend>Данные</legend>
-      <Select
+      <ChoiceField
         title="Уровень данных"
         value={source}
         options={sourceOptions}
@@ -53,7 +53,7 @@ export function ExploreDataSettings({
       {params.group?.kind === "bins" ? (
         <small>Показатель · Число записей в каждом интервале</small>
       ) : (
-        <Select
+        <ChoiceField
           title="Показатель"
           value={operation}
           options={
@@ -74,7 +74,7 @@ export function ExploreDataSettings({
         />
       )}
       {numeric(operation) && (
-        <Select
+        <ChoiceField
           title="Числовое поле"
           value={params.field ?? ""}
           options={numbers.map(({ id, label }) => [id, label])}

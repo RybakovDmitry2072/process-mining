@@ -435,3 +435,17 @@
 .pm-stat-empty button {
   pointer-events: auto;
 }
+
+.pm-explore-condition-values {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  justify-items: start;
+}
+.pm-explore-condition-values > .pm-operation-picker {
+  width: 100%;
+}
+.pm-explore-condition-values .pm-btn {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

@@ -4,9 +4,11 @@ import type {
   ExploreCatalog,
   ExploreParams,
 } from "@/client"
+import { ChoiceField } from "../ChoiceField"
+import { useOperationOptions } from "../OperationPicker"
 import { ExploreAppearance } from "./ExploreAppearance"
 import { ExploreDataSettings } from "./ExploreDataSettings"
-import { Conditions, Select } from "./ExploreFilters"
+import { Conditions } from "./ExploreFilters"
 import { ExploreGroupingSettings } from "./ExploreGroupingSettings"
 import { ExplorePeriodFields } from "./ExplorePeriodFields"
 import {
@@ -37,6 +39,7 @@ export function ExploreSettings({
   onRemove?: () => void
   duplicate?: (widget: BoardExploreWidget) => void
 }) {
+  const operations = useOperationOptions(logId, activities)
   const [draft, setDraft] = useState(() => editableCard(widget))
   const [error, setError] = useState("")
   const formatter = dateInputFormatter(timezone)
@@ -81,7 +84,7 @@ export function ExploreSettings({
             }
           />
         </label>
-        <Select
+        <ChoiceField
           title="Вид графика"
           value={draft.display}
           options={catalog.displays.map((display) => [
@@ -108,7 +111,8 @@ export function ExploreSettings({
       <Conditions
         title="Фильтры карточки"
         fields={fields}
-        activities={activities}
+        logId={logId}
+        operations={operations}
         conditions={params.filters ?? []}
         update={(filters) => patch({ filters })}
       >
@@ -125,7 +129,8 @@ export function ExploreSettings({
         <Conditions
           title="Условия числителя"
           fields={fields}
-          activities={activities}
+          logId={logId}
+          operations={operations}
           conditions={params.numerator ?? []}
           update={(numerator) => patch({ numerator })}
         />

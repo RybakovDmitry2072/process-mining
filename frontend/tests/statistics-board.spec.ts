@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test"
+import { expect, type Locator, type Page, test } from "@playwright/test"
 import type { StatisticsBoard, StatisticsQuery } from "../src/client/types.gen"
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -104,8 +104,22 @@ async function setup(page: Page, withExplorer = false) {
                     id: "event.activity",
                     label: "Операция события",
                     kind: "text",
-                    operators: ["eq"],
+                    operators: ["eq", "in"],
                     sources: ["events"],
+                  },
+                  {
+                    id: "case.route",
+                    label: "Маршрут",
+                    kind: "text",
+                    operators: ["eq", "in"],
+                    sources: ["cases", "events", "transitions"],
+                  },
+                  {
+                    id: "case.attr.Отдел",
+                    label: "Отдел · Экземпляр",
+                    kind: "boolean",
+                    operators: ["eq"],
+                    sources: ["cases", "events", "transitions"],
                   },
                 ],
               },
@@ -212,13 +226,16 @@ async function setup(page: Page, withExplorer = false) {
         variants: [],
       })
     } else if (pathname.endsWith("/variants/search")) {
-      const routeRequest = route.request().postDataJSON().page_size === 1
+      const { page: variantPage = 1, page_size: size = 10 } = route
+        .request()
+        .postDataJSON()
+      const hasRoutes = size === 1 || size === 100
       await reply({
-        summary: { case_count: 7, variant_count: routeRequest ? 1 : 0 },
-        page: 1,
-        page_size: routeRequest ? 1 : 10,
-        total: routeRequest ? 1 : 0,
-        items: routeRequest
+        summary: { case_count: 7, variant_count: hasRoutes ? 1 : 0 },
+        page: variantPage,
+        page_size: size,
+        total: hasRoutes ? 1 : 0,
+        items: hasRoutes
           ? [
               {
                 variant_id: "main",
@@ -263,6 +280,11 @@ async function setup(page: Page, withExplorer = false) {
       forceConflict = true
     },
   }
+}
+
+async function choose(scope: Page | Locator, label: string, option: string) {
+  await scope.getByRole("combobox", { name: label, exact: true }).click()
+  await scope.getByRole("option", { name: option, exact: true }).click()
 }
 
 async function addCard(page: Page, title: string) {
@@ -338,7 +360,7 @@ test("saves chart positions and recalculates only changed data", async ({
   await page
     .getByRole("button", { name: "Настроить: Динамика запусков" })
     .click()
-  await page.getByLabel("Вид графика").selectOption("line")
+  await choose(page, "Вид графика", "Линия")
   await page.getByRole("button", { name: "Применить", exact: true }).click()
   await expect(
     page.getByRole("img", { name: /Линейная диаграмма/ }),
@@ -356,7 +378,7 @@ test("saves chart positions and recalculates only changed data", async ({
   await second
     .getByRole("button", { name: "Настроить: Динамика запусков" })
     .click()
-  await page.getByLabel("Группировка").selectOption("day")
+  await choose(page, "Группировка", "По дням")
   await page.getByRole("button", { name: "Применить", exact: true }).click()
   await expect.poll(() => api.queries.length).toBe(3)
   expect(api.queries[2].widgets).toHaveLength(1)
@@ -493,19 +515,37 @@ test("keeps a custom time interval and period when switching chart types", async
   await addCard(page, "Линейная диаграмма")
   const form = page.getByRole("dialog")
   await form.getByLabel("Название карточки").fill("Оплаты по времени")
-  await form.getByLabel("Уровень данных").selectOption("events")
-  await form.getByLabel("Период по").selectOption("event.time")
-  await form.getByLabel("Единица интервала").selectOption("second")
+  await choose(form, "Уровень данных", "События")
+  await choose(form, "Период по", "Время события")
+  await choose(form, "Единица интервала", "Секунды")
   await form.getByLabel("Ширина интервала").fill("7")
-  const display = form.getByLabel("Вид графика")
-  await display.selectOption("bar")
+  await choose(form, "Вид графика", "Вертикальные столбцы")
   await expect(form.getByLabel("Ширина интервала")).toHaveValue("7")
-  await expect(form.getByLabel("Единица интервала")).toHaveValue("second")
-  await expect(form.getByLabel("Период по")).toHaveValue("event.time")
-  await display.selectOption("line")
+  await expect(
+    form.getByRole("combobox", { name: "Единица интервала" }),
+  ).toHaveText("Секунды")
+  await expect(form.getByRole("combobox", { name: "Период по" })).toHaveText(
+    "Время события",
+  )
+  await choose(form, "Вид графика", "Линейная диаграмма")
   await form.getByRole("button", { name: "Добавить условие" }).click()
-  await form.getByLabel("Поле условия").selectOption("event.activity")
-  await form.getByLabel("Значение", { exact: true }).fill("Paid")
+  await choose(form, "Поле условия", "Операция события")
+  await choose(form, "Оператор", "Одно из")
+  const operation = form.getByRole("combobox", { name: "Добавить значение" })
+  await operation.fill("пров")
+  await form.getByRole("option", { name: "Проверен", exact: true }).click()
+  await operation.fill("опла")
+  await form.getByRole("option", { name: "Оплачен", exact: true }).click()
+  await form.getByRole("button", { name: "Убрать «Проверен»" }).click()
+  await form.getByRole("button", { name: "Добавить условие" }).click()
+  const routeCondition = form.locator(".pm-explore-condition").last()
+  await choose(routeCondition, "Поле условия", "Маршрут")
+  await routeCondition.getByRole("combobox", { name: "Значение" }).fill("созд")
+  await routeCondition
+    .getByRole("option", {
+      name: "Создан → Проверен → Проверен → Оплачен",
+    })
+    .click()
   await form.getByRole("button", { name: "Построить", exact: true }).click()
   await expect(
     page.getByRole("img", { name: /Линейная диаграмма/ }),
@@ -523,7 +563,14 @@ test("keeps a custom time interval and period when switching chart types", async
         field: "event.time",
         interval: { amount: 7, unit: "second" },
       },
-      filters: [{ field: "event.activity", operator: "eq", value: "Paid" }],
+      filters: [
+        { field: "event.activity", operator: "in", value: ["Оплачен"] },
+        {
+          field: "case.route",
+          operator: "eq",
+          value: "Создан → Проверен → Проверен → Оплачен",
+        },
+      ],
     },
   })
 
@@ -541,10 +588,10 @@ test("saves histogram display units independently of its bin width", async ({
   await page.goto(`/logs/${logId}?view=statistics`)
   await addCard(page, "Гистограмма")
   const form = page.getByRole("dialog")
-  await form.getByLabel("Разбиение гистограммы").selectOption("width")
+  await choose(form, "Разбиение гистограммы", "По ширине интервала")
   await form.getByLabel("Ширина интервала").fill("15")
   await form.getByText("Отображение", { exact: true }).click()
-  await form.getByLabel("Единица длительности").selectOption("minute")
+  await choose(form, "Единица длительности", "Минуты")
   await form.getByLabel("С", { exact: true }).fill("2026-12-11T14:20")
   await form.getByRole("button", { name: "Построить", exact: true }).click()
   const card = page.getByRole("article", { name: "Гистограмма" })
@@ -566,7 +613,9 @@ test("saves histogram display units independently of its bin width", async ({
   await page.reload()
   await page.getByRole("button", { name: "Настроить: Гистограмма" }).click()
   await form.getByText("Отображение", { exact: true }).click()
-  await expect(form.getByLabel("Единица длительности")).toHaveValue("minute")
+  await expect(
+    form.getByRole("combobox", { name: "Единица длительности" }),
+  ).toHaveText("Минуты")
   await expect(form.getByLabel("Ширина интервала")).toHaveValue("15")
   await expect(form.getByLabel("С", { exact: true })).toHaveValue(
     "2026-12-11T14:20",
@@ -670,11 +719,16 @@ test("uses the shared operation choices in rules and statistics filters", async 
   await repeat.getByRole("combobox", { name: "Действие" }).fill("опла")
   await repeat.getByRole("option", { name: "Оплачен" }).click()
   await repeat.getByLabel("Минимум появлений").fill("3")
+  const attribute = dialog.getByRole("group", { name: "Атрибут экземпляра" })
+  await attribute.getByRole("combobox", { name: "Название" }).fill("отдел")
+  await attribute.getByRole("option", { name: "Отдел", exact: true }).click()
+  await choose(attribute, "Значение", "Нет")
   await dialog.getByRole("button", { name: "Применить фильтры" }).click()
   await expect
     .poll(() => api.saved().filters)
     .toMatchObject({
       activity_repetition: { activity: "Оплачен", min_count: 3 },
+      case_attribute: { name: "Отдел", value: false },
     })
   expect(api.saved().filters?.activity).toBeUndefined()
 })
@@ -752,7 +806,10 @@ test("добавляет и восстанавливает три карточк
     .toEqual(["kpi", "kpi", "case_duration_histogram"])
   await page.reload()
   await expect(
-    page.getByText("Распределение длительности", { exact: true }),
+    page.getByRole("heading", {
+      name: "Распределение длительности",
+      exact: true,
+    }),
   ).toBeVisible()
   await expect(
     page.getByRole("button", { name: "Добавить обзор процесса" }),

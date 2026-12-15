@@ -1855,3 +1855,19 @@
   margin: 0;
   border: 0;
 }
+
+.pm .pm-choice-field [data-part="trigger"] {
+  min-height: 36px;
+  min-width: 0;
+  border: 1px solid var(--pm-line);
+  border-radius: 7px;
+  background: var(--pm-surface);
+  color: var(--pm-text);
+  font-size: 13px;
+}
+
+.pm-choice-field [data-part="value-text"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

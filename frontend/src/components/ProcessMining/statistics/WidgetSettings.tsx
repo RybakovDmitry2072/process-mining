@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import type { CatalogWidget } from "@/client"
+import { ChoiceField } from "../ChoiceField"
 import { intervalLabels, metricLabels } from "./catalog"
 import type { Widget } from "./state"
 
@@ -20,16 +21,12 @@ function Choice({
 }) {
   const options = values ?? Object.keys(labels)
   return (
-    <label className="pm-field">
-      {title}
-      <select name={name} defaultValue={current} required>
-        {options.map((value) => (
-          <option value={value} key={value}>
-            {labels[value] ?? value}
-          </option>
-        ))}
-      </select>
-    </label>
+    <ChoiceField
+      name={name}
+      title={title}
+      defaultValue={options.includes(current) ? current : options[0]}
+      options={options.map((value) => [value, labels[value] ?? value])}
+    />
   )
 }
 

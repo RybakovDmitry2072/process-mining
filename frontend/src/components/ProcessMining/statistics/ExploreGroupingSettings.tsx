@@ -4,7 +4,7 @@ import type {
   ExploreGroup,
   ExploreParams,
 } from "@/client"
-import { Select } from "./ExploreFilters"
+import { ChoiceField } from "../ChoiceField"
 import { groupFields, grouping, groupModes, groups } from "./exploreCard"
 import { IntervalFields } from "./IntervalFields"
 import { groupInterval, withGroupInterval } from "./interval"
@@ -22,7 +22,7 @@ function HistogramSettings({
   return (
     <>
       {duration && (
-        <Select
+        <ChoiceField
           title="Разбиение гистограммы"
           value={width ? "width" : "count"}
           options={[
@@ -91,7 +91,7 @@ function CategorySettings({
           }
         />
       </label>
-      <Select
+      <ChoiceField
         title="Сортировка"
         value={params.sort ?? "desc"}
         options={[
@@ -129,7 +129,7 @@ export function ExploreGroupingSettings({
     <fieldset className="pm-explore-conditions">
       <legend>Настройки графика</legend>
       {modes.length > 1 && (
-        <Select
+        <ChoiceField
           title="Группировка"
           value={kind}
           options={modes.map((mode) => [mode, groups[mode]])}
@@ -139,7 +139,7 @@ export function ExploreGroupingSettings({
         />
       )}
       {group && (
-        <Select
+        <ChoiceField
           title="Поле группировки"
           value={group.field}
           options={groupFields(fields, kind).map(({ id, label }) => [

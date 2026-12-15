@@ -1,6 +1,8 @@
 import { useRef, useState } from "react"
-import type { AnalysisFilters } from "@/client"
+import type { AnalysisFilters, ExploreField } from "@/client"
+import { ChoiceField } from "./ChoiceField"
 import { OperationPicker, useOperationOptions } from "./OperationPicker"
+import { SearchPicker } from "./SearchPicker"
 
 interface Props {
   logId: string
@@ -10,6 +12,8 @@ interface Props {
   close: () => void
   title?: string | null
   presets?: boolean
+  attributeNames?: string[]
+  attributeFields?: ExploreField[]
 }
 
 export function GeneralFilters({
@@ -19,6 +23,8 @@ export function GeneralFilters({
   apply,
   close,
   presets = false,
+  attributeNames,
+  attributeFields,
   title = "Фильтры карты и экземпляров",
 }: Props) {
   const options = useOperationOptions(logId, activities)
@@ -31,6 +37,23 @@ export function GeneralFilters({
   const repeatInput = useRef<HTMLInputElement>(null)
   const repeatCountInput = useRef<HTMLInputElement>(null)
   const attribute = filters.case_attribute
+  const [attributeName, setAttributeName] = useState(attribute?.name ?? "")
+  const attributeKind = attributeFields?.find(
+    ({ id }) => id === `case.attr.${attributeName}`,
+  )?.kind
+  const savedType = attribute ? typeof attribute.value : "string"
+  const attributeType =
+    attributeKind === "number" || attributeKind === "boolean"
+      ? attributeKind
+      : !attributeKind && attributeName === attribute?.name
+        ? savedType
+        : "string"
+  const attributeOptions = Array.from(
+    new Set([
+      ...(attributeNames ?? []),
+      ...(attribute?.name ? [attribute.name] : []),
+    ]),
+  )
   return (
     <form
       className="pm-general-filters"
@@ -43,9 +66,11 @@ export function GeneralFilters({
         const dateTo = value("date_to")
         const minDuration = value("min_duration")
         const maxDuration = value("max_duration")
-        const name = value("attribute_name").trim()
+        const name = attributeNames
+          ? attributeName
+          : value("attribute_name").trim()
         const rawAttribute = value("attribute_value")
-        const attributeType = value("attribute_type")
+        const type = attributeNames ? attributeType : value("attribute_type")
         if (
           (dateFrom && dateTo && dateFrom > dateTo) ||
           (minDuration &&
@@ -56,7 +81,7 @@ export function GeneralFilters({
           return
         }
         if (
-          attributeType === "number" &&
+          type === "number" &&
           name &&
           (!rawAttribute.trim() || !Number.isFinite(Number(rawAttribute)))
         ) {
@@ -64,7 +89,7 @@ export function GeneralFilters({
           return
         }
         if (
-          attributeType === "boolean" &&
+          type === "boolean" &&
           name &&
           !["true", "false"].includes(rawAttribute.trim())
         ) {
@@ -72,9 +97,9 @@ export function GeneralFilters({
           return
         }
         const attributeValue =
-          attributeType === "number"
+          type === "number"
             ? Number(rawAttribute)
-            : attributeType === "boolean"
+            : type === "boolean"
               ? rawAttribute.trim() === "true"
               : rawAttribute
 
@@ -218,30 +243,80 @@ export function GeneralFilters({
       </fieldset>
       <fieldset>
         <legend>Атрибут экземпляра</legend>
-        <div className="pm-field-pair">
-          <label>
-            Название
-            <input name="attribute_name" defaultValue={attribute?.name ?? ""} />
-          </label>
-          <label>
-            Значение
-            <input
-              name="attribute_value"
-              defaultValue={attribute ? String(attribute.value) : ""}
+        {attributeNames ? (
+          <div className="pm-field-pair">
+            <SearchPicker
+              label="Название"
+              value={attributeName}
+              groups={[{ label: "Атрибуты журнала", items: attributeOptions }]}
+              placeholder="Найти атрибут"
+              emptyLabel="В журнале нет атрибутов экземпляра"
+              required={false}
+              clearable
+              onChange={setAttributeName}
+              onEscape={close}
             />
-          </label>
-        </div>
-        <label className="pm-field">
-          Тип значения
-          <select
-            name="attribute_type"
-            defaultValue={attribute ? typeof attribute.value : "string"}
-          >
-            <option value="string">Строка</option>
-            <option value="number">Число</option>
-            <option value="boolean">Логический</option>
-          </select>
-        </label>
+            {attributeName &&
+              (attributeType === "boolean" ? (
+                <ChoiceField
+                  key={attributeName}
+                  title="Значение"
+                  name="attribute_value"
+                  defaultValue={
+                    attributeName === attribute?.name &&
+                    typeof attribute.value === "boolean"
+                      ? String(attribute.value)
+                      : ""
+                  }
+                  options={[
+                    ["true", "Да"],
+                    ["false", "Нет"],
+                  ]}
+                />
+              ) : (
+                <label key={attributeName}>
+                  Значение
+                  <input
+                    name="attribute_value"
+                    type={attributeType === "number" ? "number" : "text"}
+                    step={attributeType === "number" ? "any" : undefined}
+                    required={attributeType === "number"}
+                    defaultValue={
+                      attributeName === attribute?.name
+                        ? String(attribute.value)
+                        : ""
+                    }
+                  />
+                </label>
+              ))}
+          </div>
+        ) : (
+          <>
+            <div className="pm-field-pair">
+              <label>
+                Название
+                <input name="attribute_name" defaultValue={attributeName} />
+              </label>
+              <label>
+                Значение
+                <input
+                  name="attribute_value"
+                  defaultValue={attribute ? String(attribute.value) : ""}
+                />
+              </label>
+            </div>
+            <ChoiceField
+              title="Тип значения"
+              name="attribute_type"
+              defaultValue={savedType}
+              options={[
+                ["string", "Строка"],
+                ["number", "Число"],
+                ["boolean", "Логический"],
+              ]}
+            />
+          </>
+        )}
       </fieldset>
       {error && (
         <p className="pm-inline-error" role="alert">

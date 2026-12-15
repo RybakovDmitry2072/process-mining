@@ -1,5 +1,5 @@
 import type { ExploreInterval } from "@/client"
-import { Select } from "./ExploreFilters"
+import { ChoiceField } from "../ChoiceField"
 import {
   intervalLabel,
   intervalPresets,
@@ -43,7 +43,7 @@ export function IntervalFields({
             }
           />
         </label>
-        <Select
+        <ChoiceField
           title="Единица интервала"
           value={interval.unit}
           options={options}

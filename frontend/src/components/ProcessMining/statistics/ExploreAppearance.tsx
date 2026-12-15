@@ -1,5 +1,6 @@
 import type { BoardExploreWidget, ExploreField } from "@/client"
-import { durationOptions, Select } from "./ExploreFilters"
+import { ChoiceField } from "../ChoiceField"
+import { durationOptions } from "./ExploreFilters"
 import type { DurationUnit } from "./format"
 
 export function ExploreAppearance({
@@ -33,7 +34,7 @@ export function ExploreAppearance({
     <details className="pm-explore-appearance">
       <summary>Отображение</summary>
       {usesDuration && (
-        <Select<DurationUnit>
+        <ChoiceField<DurationUnit>
           title="Единица длительности"
           value={widget.duration_unit ?? "auto"}
           options={[["auto", "Авто"], ...durationOptions]}
