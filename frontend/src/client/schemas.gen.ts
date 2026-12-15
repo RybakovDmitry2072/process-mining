@@ -1174,6 +1174,150 @@ export const ColumnUpdateSchema = {
     title: 'ColumnUpdate'
 } as const;
 
+export const ConnectionCheckSchema = {
+    properties: {
+        message: {
+            type: 'string',
+            title: 'Message'
+        }
+    },
+    type: 'object',
+    required: ['message'],
+    title: 'ConnectionCheck'
+} as const;
+
+export const ConnectionDetailsSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        kind: {
+            type: 'string',
+            enum: ['postgresql', 'mysql', 'mariadb', 'mssql', 'oracle'],
+            title: 'Kind'
+        },
+        host: {
+            type: 'string',
+            maxLength: 255,
+            minLength: 1,
+            title: 'Host'
+        },
+        port: {
+            type: 'integer',
+            maximum: 65535,
+            minimum: 1,
+            title: 'Port'
+        },
+        database: {
+            type: 'string',
+            maxLength: 255,
+            minLength: 1,
+            title: 'Database'
+        },
+        username: {
+            type: 'string',
+            maxLength: 255,
+            minLength: 1,
+            title: 'Username'
+        },
+        tls: {
+            type: 'boolean',
+            title: 'Tls',
+            default: true
+        },
+        oracle_mode: {
+            type: 'string',
+            enum: ['service', 'sid'],
+            title: 'Oracle Mode',
+            default: 'service'
+        },
+        id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Id'
+        },
+        has_password: {
+            type: 'boolean',
+            title: 'Has Password'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'kind', 'host', 'port', 'database', 'username', 'id', 'has_password'],
+    title: 'ConnectionDetails'
+} as const;
+
+export const ConnectionInputSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Name'
+        },
+        kind: {
+            type: 'string',
+            enum: ['postgresql', 'mysql', 'mariadb', 'mssql', 'oracle'],
+            title: 'Kind'
+        },
+        host: {
+            type: 'string',
+            maxLength: 255,
+            minLength: 1,
+            title: 'Host'
+        },
+        port: {
+            type: 'integer',
+            maximum: 65535,
+            minimum: 1,
+            title: 'Port'
+        },
+        database: {
+            type: 'string',
+            maxLength: 255,
+            minLength: 1,
+            title: 'Database'
+        },
+        username: {
+            type: 'string',
+            maxLength: 255,
+            minLength: 1,
+            title: 'Username'
+        },
+        tls: {
+            type: 'boolean',
+            title: 'Tls',
+            default: true
+        },
+        oracle_mode: {
+            type: 'string',
+            enum: ['service', 'sid'],
+            title: 'Oracle Mode',
+            default: 'service'
+        },
+        password: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'password',
+                    writeOnly: true
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Password'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['name', 'kind', 'host', 'port', 'database', 'username'],
+    title: 'ConnectionInput'
+} as const;
+
 export const CsvSourceSchema = {
     properties: {
         delimiter: {
@@ -2832,6 +2976,42 @@ export const PreviewEventSchema = {
     title: 'PreviewEvent'
 } as const;
 
+export const PreviewRequestSchema = {
+    properties: {
+        mode: {
+            type: 'string',
+            enum: ['table', 'query'],
+            title: 'Mode'
+        },
+        schema_name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Schema Name'
+        },
+        table_name: {
+            type: 'string',
+            title: 'Table Name',
+            default: ''
+        },
+        query: {
+            type: 'string',
+            maxLength: 50000,
+            title: 'Query',
+            default: ''
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['mode'],
+    title: 'PreviewRequest'
+} as const;
+
 export const PreviewRowSchema = {
     properties: {
         row: {
@@ -2984,6 +3164,95 @@ export const RouteSegmentSchema = {
     type: 'object',
     required: ['from_activity', 'to_activity'],
     title: 'RouteSegment'
+} as const;
+
+export const SourceColumnSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        data_type: {
+            type: 'string',
+            title: 'Data Type'
+        },
+        nullable: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Nullable'
+        }
+    },
+    type: 'object',
+    required: ['name', 'data_type'],
+    title: 'SourceColumn'
+} as const;
+
+export const SourcePreviewSchema = {
+    properties: {
+        columns: {
+            items: {
+                '$ref': '#/components/schemas/SourceColumn'
+            },
+            type: 'array',
+            title: 'Columns'
+        },
+        rows: {
+            items: {
+                items: {
+                    anyOf: [
+                        {
+                            type: 'string'
+                        },
+                        {
+                            type: 'integer'
+                        },
+                        {
+                            type: 'number'
+                        },
+                        {
+                            type: 'boolean'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                type: 'array'
+            },
+            type: 'array',
+            title: 'Rows'
+        },
+        truncated: {
+            type: 'boolean',
+            title: 'Truncated'
+        }
+    },
+    type: 'object',
+    required: ['columns', 'rows', 'truncated'],
+    title: 'SourcePreview'
+} as const;
+
+export const SourceTableSchema = {
+    properties: {
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        kind: {
+            type: 'string',
+            enum: ['table', 'view'],
+            title: 'Kind'
+        }
+    },
+    type: 'object',
+    required: ['name', 'kind'],
+    title: 'SourceTable'
 } as const;
 
 export const StartsDataSchema = {

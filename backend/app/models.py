@@ -85,6 +85,19 @@ class DataModelColumn(Base, table=True):
     position: int
 
 
+class SourceConnection(Base, table=True):
+    owner_id: uuid.UUID = Field(foreign_key="users.id", ondelete="CASCADE", index=True)
+    name: str = Field(max_length=120)
+    kind: str = Field(max_length=16)
+    host: str = Field(max_length=255)
+    port: int
+    database: str = Field(max_length=255)
+    username: str = Field(max_length=255)
+    encrypted_password: str
+    tls: bool = True
+    oracle_mode: str = "service"
+
+
 class ImportDraft(Base, table=True):
     owner_id: uuid.UUID = Field(
         foreign_key="users.id",

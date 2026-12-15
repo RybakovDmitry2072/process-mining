@@ -6,6 +6,7 @@ from app.api.routes import (
     login,
     logs,
     private,
+    sources,
     statistics,
     users,
     utils,
@@ -18,6 +19,7 @@ api_router.include_router(users.router)
 api_router.include_router(utils.router)
 api_router.include_router(imports.router)
 api_router.include_router(data_models.router)
+api_router.include_router(sources.router)
 api_router.include_router(logs.router)
 api_router.include_router(statistics.router)
 

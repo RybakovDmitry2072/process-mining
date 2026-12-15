@@ -8,6 +8,7 @@ import {
   TableEditor,
 } from "@/components/ProcessMining/DataModelForms"
 import { MiningHeader, Problem } from "@/components/ProcessMining/Shared"
+import { SourcesPanel } from "@/components/ProcessMining/sources/SourcesPanel"
 
 export const Route = createFileRoute("/_layout/data-models/$modelId")({
   component: DataModelPage,
@@ -55,6 +56,7 @@ type WorkspaceAction =
 function ModelWorkspace({ model }: { model: DataModelDetails }) {
   const queryClient = useQueryClient()
   const navigate = Route.useNavigate()
+  const [step, setStep] = useState<"tables" | "sources">("tables")
   const [action, setAction] = useState<WorkspaceAction>()
   const rename = useMutation({
     mutationFn: (name: string) =>
@@ -119,6 +121,26 @@ function ModelWorkspace({ model }: { model: DataModelDetails }) {
           </div>
         )}
       </div>
+      <nav className="pm-inline" aria-label="Подготовка данных">
+        <button
+          type="button"
+          className={step === "tables" ? "pm-btn pm-primary" : "pm-btn"}
+          disabled={!!action}
+          aria-current={step === "tables" ? "step" : undefined}
+          onClick={() => setStep("tables")}
+        >
+          Таблицы
+        </button>
+        <button
+          type="button"
+          className={step === "sources" ? "pm-btn pm-primary" : "pm-btn"}
+          disabled={!!action}
+          aria-current={step === "sources" ? "step" : undefined}
+          onClick={() => setStep("sources")}
+        >
+          Загрузка
+        </button>
+      </nav>
       {action?.kind === "rename" && (
         <section className="pm-card">
           <ModelNameForm
@@ -174,7 +196,9 @@ function ModelWorkspace({ model }: { model: DataModelDetails }) {
           </div>
         </section>
       )}
-      {editing ? (
+      {step === "sources" ? (
+        <SourcesPanel />
+      ) : editing ? (
         <TableEditor
           modelId={model.id}
           table={action.kind === "edit-table" ? action.table : undefined}

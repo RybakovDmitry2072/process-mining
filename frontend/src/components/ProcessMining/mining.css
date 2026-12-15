@@ -2022,3 +2022,28 @@
     justify-content: end;
   }
 }
+
+.pm-source-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: 12px;
+  max-width: 440px;
+}
+.pm-source-query {
+  max-width: none;
+}
+.pm-source-query textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 120px;
+  padding: 10px;
+  border: 1px solid var(--pm-line);
+  border-radius: 8px;
+  background: var(--pm-control);
+  color: var(--pm-text);
+  font-family: monospace;
+}
+.pm [aria-label="Предпросмотр данных"] td {
+  max-width: 360px;
+  overflow-wrap: anywhere;
+}

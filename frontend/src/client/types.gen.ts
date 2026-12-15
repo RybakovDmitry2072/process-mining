@@ -254,6 +254,39 @@ export type ColumnUpdate = {
     id?: (string | null);
 };
 
+export type ConnectionCheck = {
+    message: string;
+};
+
+export type ConnectionDetails = {
+    name: string;
+    kind: 'postgresql' | 'mysql' | 'mariadb' | 'mssql' | 'oracle';
+    host: string;
+    port: number;
+    database: string;
+    username: string;
+    tls?: boolean;
+    oracle_mode?: 'service' | 'sid';
+    id: string;
+    has_password: boolean;
+};
+
+export type kind = 'postgresql' | 'mysql' | 'mariadb' | 'mssql' | 'oracle';
+
+export type oracle_mode = 'service' | 'sid';
+
+export type ConnectionInput = {
+    name: string;
+    kind: 'postgresql' | 'mysql' | 'mariadb' | 'mssql' | 'oracle';
+    host: string;
+    port: number;
+    database: string;
+    username: string;
+    tls?: boolean;
+    oracle_mode?: 'service' | 'sid';
+    password?: (string | null);
+};
+
 export type CsvSource = {
     delimiter?: ',' | ';' | '	';
     encoding?: 'utf-8' | 'windows-1251';
@@ -325,7 +358,7 @@ export type ExploreField = {
     duration?: boolean;
 };
 
-export type kind = 'text' | 'number' | 'boolean' | 'datetime' | 'activity_list';
+export type kind2 = 'text' | 'number' | 'boolean' | 'datetime' | 'activity_list';
 
 export type ExploreFilter = {
     field: string;
@@ -344,7 +377,7 @@ export type ExploreGroup = {
     bin_width_seconds?: (number | null);
 };
 
-export type kind2 = 'category' | 'time' | 'bins';
+export type kind3 = 'category' | 'time' | 'bins';
 
 export type ExploreInterval = {
     amount: number;
@@ -628,6 +661,15 @@ export type PreviewEvent = {
 } | null);
 };
 
+export type PreviewRequest = {
+    mode: 'table' | 'query';
+    schema_name?: (string | null);
+    table_name?: string;
+    query?: string;
+};
+
+export type mode = 'table' | 'query';
+
 export type PreviewRow = {
     row: number;
     values: Array<(string | null)>;
@@ -650,6 +692,25 @@ export type RouteSegment = {
     from_activity: string;
     to_activity: string;
 };
+
+export type SourceColumn = {
+    name: string;
+    data_type: string;
+    nullable?: (boolean | null);
+};
+
+export type SourcePreview = {
+    columns: Array<SourceColumn>;
+    rows: Array<Array<(string | number | boolean | null)>>;
+    truncated: boolean;
+};
+
+export type SourceTable = {
+    name: string;
+    kind: 'table' | 'view';
+};
+
+export type kind4 = 'table' | 'view';
 
 export type StartsData = {
     interval: 'day' | 'week' | 'month';
@@ -1080,6 +1141,53 @@ export type PrivateCreateUserData = {
 };
 
 export type PrivateCreateUserResponse = (UserPublic);
+
+export type SourcesListSourcesResponse = (Array<ConnectionDetails>);
+
+export type SourcesCreateSourceData = {
+    requestBody: ConnectionInput;
+};
+
+export type SourcesCreateSourceResponse = (ConnectionDetails);
+
+export type SourcesUpdateSourceData = {
+    connectionId: string;
+    requestBody: ConnectionInput;
+};
+
+export type SourcesUpdateSourceResponse = (ConnectionDetails);
+
+export type SourcesDeleteSourceData = {
+    connectionId: string;
+};
+
+export type SourcesDeleteSourceResponse = (void);
+
+export type SourcesCheckSourceData = {
+    connectionId: string;
+};
+
+export type SourcesCheckSourceResponse = (ConnectionCheck);
+
+export type SourcesSourceSchemasData = {
+    connectionId: string;
+};
+
+export type SourcesSourceSchemasResponse = (Array<(string)>);
+
+export type SourcesSourceTablesData = {
+    connectionId: string;
+    schemaName?: (string | null);
+};
+
+export type SourcesSourceTablesResponse = (Array<SourceTable>);
+
+export type SourcesPreviewSourceData = {
+    connectionId: string;
+    requestBody: PreviewRequest;
+};
+
+export type SourcesPreviewSourceResponse = (SourcePreview);
 
 export type UsersReadUsersData = {
     limit?: number;

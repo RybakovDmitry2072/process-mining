@@ -3,7 +3,7 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { DataModelsListDataModelsResponse, DataModelsCreateDataModelData, DataModelsCreateDataModelResponse, DataModelsGetDataModelData, DataModelsGetDataModelResponse, DataModelsRenameDataModelData, DataModelsRenameDataModelResponse, DataModelsDeleteDataModelData, DataModelsDeleteDataModelResponse, DataModelsCreateModelTableData, DataModelsCreateModelTableResponse, DataModelsUpdateModelTableData, DataModelsUpdateModelTableResponse, DataModelsDeleteModelTableData, DataModelsDeleteModelTableResponse, ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsListActivitiesData, LogsListActivitiesResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsEvaluateTransitionSlaData, LogsEvaluateTransitionSlaResponse, LogsEvaluatePrecedenceData, LogsEvaluatePrecedenceResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
+import type { DataModelsListDataModelsResponse, DataModelsCreateDataModelData, DataModelsCreateDataModelResponse, DataModelsGetDataModelData, DataModelsGetDataModelResponse, DataModelsRenameDataModelData, DataModelsRenameDataModelResponse, DataModelsDeleteDataModelData, DataModelsDeleteDataModelResponse, DataModelsCreateModelTableData, DataModelsCreateModelTableResponse, DataModelsUpdateModelTableData, DataModelsUpdateModelTableResponse, DataModelsDeleteModelTableData, DataModelsDeleteModelTableResponse, ImportsGetImportJobData, ImportsGetImportJobResponse, ImportsPreviewImportData, ImportsPreviewImportResponse, ImportsCommitImportData, ImportsCommitImportResponse, ImportsUploadImportData, ImportsUploadImportResponse, LoginLoginAccessTokenData, LoginLoginAccessTokenResponse, LoginTestTokenResponse, LoginRecoverPasswordData, LoginRecoverPasswordResponse, LoginResetPasswordData, LoginResetPasswordResponse, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentResponse, LogsListLogsData, LogsListLogsResponse, LogsListActivitiesData, LogsListActivitiesResponse, LogsAnalyzeLogData, LogsAnalyzeLogResponse, LogsEvaluateTransitionSlaData, LogsEvaluateTransitionSlaResponse, LogsEvaluatePrecedenceData, LogsEvaluatePrecedenceResponse, LogsSearchVariantsData, LogsSearchVariantsResponse, LogsSearchCasesData, LogsSearchCasesResponse, LogsGetCaseTimelineData, LogsGetCaseTimelineResponse, LogsGetBoardData, LogsGetBoardResponse, LogsPutBoardData, LogsPutBoardResponse, LogsGetCatalogData, LogsGetCatalogResponse, LogsCalculateStatisticsData, LogsCalculateStatisticsResponse, LogsDrillStatisticsData, LogsDrillStatisticsResponse, PrivateCreateUserData, PrivateCreateUserResponse, SourcesListSourcesResponse, SourcesCreateSourceData, SourcesCreateSourceResponse, SourcesUpdateSourceData, SourcesUpdateSourceResponse, SourcesDeleteSourceData, SourcesDeleteSourceResponse, SourcesCheckSourceData, SourcesCheckSourceResponse, SourcesSourceSchemasData, SourcesSourceSchemasResponse, SourcesSourceTablesData, SourcesSourceTablesResponse, SourcesPreviewSourceData, SourcesPreviewSourceResponse, UsersReadUsersData, UsersReadUsersResponse, UsersCreateUserData, UsersCreateUserResponse, UsersReadUserMeResponse, UsersDeleteUserMeResponse, UsersUpdateUserMeData, UsersUpdateUserMeResponse, UsersUpdatePasswordMeData, UsersUpdatePasswordMeResponse, UsersRegisterUserData, UsersRegisterUserResponse, UsersReadUserByIdData, UsersReadUserByIdResponse, UsersUpdateUserData, UsersUpdateUserResponse, UsersDeleteUserData, UsersDeleteUserResponse, UtilsTestEmailData, UtilsTestEmailResponse, UtilsHealthCheckResponse } from './types.gen';
 
 export class DataModelsService {
     /**
@@ -675,6 +675,169 @@ export class PrivateService {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/api/v1/private/users/',
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+}
+
+export class SourcesService {
+    /**
+     * List Sources
+     * @returns ConnectionDetails Successful Response
+     * @throws ApiError
+     */
+    public static listSources(): CancelablePromise<SourcesListSourcesResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/sources'
+        });
+    }
+
+    /**
+     * Create Source
+     * @param data The data for the request.
+     * @param data.requestBody
+     * @returns ConnectionDetails Successful Response
+     * @throws ApiError
+     */
+    public static createSource(data: SourcesCreateSourceData): CancelablePromise<SourcesCreateSourceResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/sources',
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Update Source
+     * @param data The data for the request.
+     * @param data.connectionId
+     * @param data.requestBody
+     * @returns ConnectionDetails Successful Response
+     * @throws ApiError
+     */
+    public static updateSource(data: SourcesUpdateSourceData): CancelablePromise<SourcesUpdateSourceResponse> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/api/v1/sources/{connection_id}',
+            path: {
+                connection_id: data.connectionId
+            },
+            body: data.requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Delete Source
+     * @param data The data for the request.
+     * @param data.connectionId
+     * @returns void Successful Response
+     * @throws ApiError
+     */
+    public static deleteSource(data: SourcesDeleteSourceData): CancelablePromise<SourcesDeleteSourceResponse> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/api/v1/sources/{connection_id}',
+            path: {
+                connection_id: data.connectionId
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Check Source
+     * @param data The data for the request.
+     * @param data.connectionId
+     * @returns ConnectionCheck Successful Response
+     * @throws ApiError
+     */
+    public static checkSource(data: SourcesCheckSourceData): CancelablePromise<SourcesCheckSourceResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/sources/{connection_id}/check',
+            path: {
+                connection_id: data.connectionId
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Source Schemas
+     * @param data The data for the request.
+     * @param data.connectionId
+     * @returns string Successful Response
+     * @throws ApiError
+     */
+    public static sourceSchemas(data: SourcesSourceSchemasData): CancelablePromise<SourcesSourceSchemasResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/sources/{connection_id}/schemas',
+            path: {
+                connection_id: data.connectionId
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Source Tables
+     * @param data The data for the request.
+     * @param data.connectionId
+     * @param data.schemaName
+     * @returns SourceTable Successful Response
+     * @throws ApiError
+     */
+    public static sourceTables(data: SourcesSourceTablesData): CancelablePromise<SourcesSourceTablesResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/sources/{connection_id}/tables',
+            path: {
+                connection_id: data.connectionId
+            },
+            query: {
+                schema_name: data.schemaName
+            },
+            errors: {
+                422: 'Validation Error'
+            }
+        });
+    }
+
+    /**
+     * Preview Source
+     * @param data The data for the request.
+     * @param data.connectionId
+     * @param data.requestBody
+     * @returns SourcePreview Successful Response
+     * @throws ApiError
+     */
+    public static previewSource(data: SourcesPreviewSourceData): CancelablePromise<SourcesPreviewSourceResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/sources/{connection_id}/preview',
+            path: {
+                connection_id: data.connectionId
+            },
             body: data.requestBody,
             mediaType: 'application/json',
             errors: {
