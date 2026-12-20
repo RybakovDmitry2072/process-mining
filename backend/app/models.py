@@ -60,6 +60,7 @@ class User(UserBase, table=True):
 
 # Database model, database table inferred from class name
 class DataModel(Base, table=True):
+    active_load_id: uuid.UUID | None = None
     owner_id: uuid.UUID = Field(foreign_key="users.id", ondelete="CASCADE", index=True)
     name: str = Field(max_length=120)
 
@@ -72,6 +73,7 @@ class DataModelTable(Base, table=True):
     model_id: uuid.UUID = Field(foreign_key="data_models.id", ondelete="CASCADE")
     name: str = Field(max_length=120)
     revision: int = 1
+    load_settings: dict | None = Field(default=None, sa_column=Column(JSON))
 
 
 class DataModelColumn(Base, table=True):
@@ -96,6 +98,37 @@ class SourceConnection(Base, table=True):
     encrypted_password: str
     tls: bool = True
     oracle_mode: str = "service"
+
+
+class TableLoadJob(Base, table=True):
+    model_id: uuid.UUID = Field(foreign_key="data_models.id", ondelete="CASCADE", index=True)
+    status: str = "queued"
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), sa_type=DateTime(timezone=True))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), sa_type=DateTime(timezone=True))
+    processed_rows: int = 0
+    current_table: str | None = None
+    error: dict | None = Field(default=None, sa_column=Column(JSON))
+    tables: list[dict] = Field(sa_column=Column(JSON, nullable=False))
+    claim_id: uuid.UUID | None = None
+
+
+class TableDataVersion(Base, table=True):
+    table_id: uuid.UUID = Field(foreign_key="data_model_tables.id", ondelete="CASCADE", index=True)
+    job_id: uuid.UUID = Field(foreign_key="table_load_jobs.id", ondelete="CASCADE", index=True)
+    columns: list[dict] = Field(sa_column=Column(JSON, nullable=False))
+    row_count: int = 0
+    is_current: bool = False
+
+
+class TableDataRow(Base, table=True):
+    __table_args__ = (
+        UniqueConstraint("version_id", "row_number", name="uq_table_data_rows_number"),
+        UniqueConstraint("version_id", "key_hash", name="uq_table_data_rows_key"),
+    )
+    version_id: uuid.UUID = Field(foreign_key="table_data_versions.id", ondelete="CASCADE", index=True)
+    row_number: int
+    values: list = Field(sa_column=Column(JSON, nullable=False))
+    key_hash: str | None = Field(default=None, max_length=64)
 
 
 class ImportDraft(Base, table=True):

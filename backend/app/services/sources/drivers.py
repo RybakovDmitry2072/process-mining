@@ -122,7 +122,7 @@ DRIVERS = {
 }
 
 
-def preview_sql(body: PreviewRequest, dialect: str) -> str:
+def source_sql(body: PreviewRequest, dialect: str, limit_rows: int | None = None) -> str:
     if body.mode == "table":
         if not body.table_name.strip():
             raise InvalidSource("Выберите таблицу или представление.")
@@ -143,16 +143,22 @@ def preview_sql(body: PreviewRequest, dialect: str) -> str:
             for node in statement.walk()
         ):
             raise InvalidSource("Запрос должен только читать данные.")
+    if limit_rows is None:
+        return statement.sql(dialect=dialect)
     # Bound the result at the source, preserving a smaller user-specified limit.
     limit = statement.args.get("limit")
     if limit is None:
-        statement = statement.limit(PREVIEW_LIMIT + 1)
+        statement = statement.limit(limit_rows)
     else:
         expression = limit.expression
         if not isinstance(expression, exp.Literal) or not expression.is_int:
             raise InvalidSource("Для предпросмотра укажите числовой LIMIT или TOP.")
-        statement = statement.limit(min(int(expression.this), PREVIEW_LIMIT + 1))
+        statement = statement.limit(min(int(expression.this), limit_rows))
     return statement.sql(dialect=dialect)
+
+
+def preview_sql(body: PreviewRequest, dialect: str) -> str:
+    return source_sql(body, dialect, PREVIEW_LIMIT + 1)
 
 
 def preview_value(value: Any) -> str | int | float | bool | None:
