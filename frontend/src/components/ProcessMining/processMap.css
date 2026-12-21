@@ -35,7 +35,6 @@
 }
 .pm-analysis .pm-map {
   background: color-mix(in srgb, var(--pm-map) 35%, var(--pm-surface));
-  container: process-map / inline-size;
   --pm-reflow: 270ms cubic-bezier(0.65, 0, 0.25, 1);
 }
 .pm-map .react-flow__edges {
@@ -62,11 +61,12 @@
   color: var(--pm-primary);
 }
 :is(.pm-map, .pm-stat-footer) .pm-map-controls,
-.pm-map .pm-map-stats,
 .pm-map .pm-map-minimap,
 .pm-pinned-operation {
   border-radius: 12px;
   border: 1px solid var(--pm-line);
+}
+.pm-pinned-operation {
   background: var(--pm-surface);
   box-shadow:
     0 4px 14px #21488a0c,
@@ -100,30 +100,33 @@
   color: var(--pm-primary);
 }
 .pm-map-tools {
+  justify-content: center;
+}
+.pm-map-stats,
+.pm-map-navigation {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  min-height: 68px;
-  padding: 6px 16px;
-  background: var(--pm-surface);
-  border-top: 1px solid var(--pm-line);
+  justify-content: center;
+  gap: 8px;
 }
-.pm-map-tools .pm-map-controls,
+.pm-map-stats {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 2px 16px;
+  margin-inline-end: auto;
+}
+.pm-map-stats span {
+  white-space: nowrap;
+}
+.pm-map-navigation {
+  max-width: 100%;
+}
 .pm-map-tools .pm-map-minimap {
   position: static;
   margin: 0;
   flex: none;
-}
-.pm-map-tools .pm-map-minimap {
-  overflow: hidden;
-  --xy-minimap-background-color: var(--pm-surface);
-}
-.pm-map .pm-map-stats {
   background: transparent;
-  border: none;
-  box-shadow: none;
-  bottom: 15px;
+  overflow: hidden;
 }
 .pm-pinned-operation {
   position: absolute;
@@ -388,7 +391,7 @@
     translate: 0 -2px;
   }
 }
-@container process-map (max-width: 1150px) {
+@media (max-width: 1490px) {
   .pm-map .pm-map-tabs {
     gap: 4px;
   }
@@ -406,39 +409,47 @@
   .pm-map .pm-map-tabs > .pm-btn {
     justify-content: center;
   }
-  .pm-map-tools {
-    justify-content: center;
-    padding: 4px 6px;
-    gap: 6px;
-    min-height: 54px;
-  }
-  .pm-map-tools .pm-map-minimap {
-    min-width: 0;
-    flex: 0 1 98px;
-    max-height: 44px;
-  }
-  .pm-map-tools .pm-map-minimap svg {
-    width: 100%;
-    height: 44px;
-  }
-  :is(.pm-map, .pm-stat-footer) .pm-map-controls {
+  .pm-map .pm-map-controls {
     flex-wrap: nowrap;
     max-width: 100%;
   }
-  .pm-map .pm-map-stats {
-    position: static;
-    border-radius: 0;
-    border-width: 1px 0 0;
-    max-width: none;
-    justify-content: space-evenly;
-    box-shadow: none;
-    font-size: 11px;
+}
+@media (840px < width <= 1360px) {
+  .pm-map .pm-map-caption {
+    display: none;
+  }
+  .pm-map .pm-map-top {
+    justify-content: flex-end;
+  }
+  .pm-map .pm-map-tabs .pm-full-label {
+    display: none;
+  }
+  .pm-map .pm-map-tabs .pm-short-label {
+    display: inline;
   }
 }
-@media (max-width: 600px) {
+@media (840px < width <= 1120px), (max-width: 600px) {
+  .pm-map-tools {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+  .pm-map-stats {
+    justify-content: center;
+    margin-inline-end: 0;
+  }
+}
+@media (840px < width <= 940px), (max-width: 600px) {
   .pm-map .pm-map-tabs .pm-segment {
     order: 1;
     flex: 1 0 100%;
+  }
+}
+@media (max-width: 600px) {
+  .pm-map-stats {
+    font-size: 11px;
+  }
+  .pm-map-navigation {
+    gap: 6px;
   }
   :is(.pm-map, .pm-stat-footer) .pm-map-controls {
     width: max-content;
@@ -453,7 +464,7 @@
 }
 
 @media (max-width: 400px) {
-  .pm-map-tools:has(.pm-map-controls button:nth-of-type(4)) {
+  .pm-map-navigation:has(.pm-map-controls button:nth-of-type(4)) {
     flex-wrap: wrap;
   }
   .pm-map-tools .pm-map-controls .pm-icon {
@@ -462,17 +473,19 @@
 }
 
 /* Local TanStack launchers float over both bottom corners in development. */
-@container process-map (min-width: 1151px) {
+@media (min-width: 1280px) {
   body:has(.tsqd-parent-container) .pm-map-tools {
-    padding-right: 72px;
-  }
-  body:has(.tsqd-parent-container) .pm-map .pm-map-stats {
-    left: 144px;
+    padding-inline: 144px 72px;
   }
 }
-@container process-map (max-width: 1150px) {
-  body:has(.tsqd-parent-container) .pm-map .pm-map-stats {
-    margin-bottom: 56px;
+@media (width < 1280px) {
+  body:has(.tsqd-parent-container) .pm-map-tools {
+    padding-bottom: 34px;
+  }
+}
+@media (1120px < width < 1280px) {
+  body:has(.tsqd-parent-container) .pm-map-tools {
+    padding-inline-end: 72px;
   }
 }
 .pm-map-tools:has(.pm-map-controls button:nth-of-type(4)) .pm-map-minimap {

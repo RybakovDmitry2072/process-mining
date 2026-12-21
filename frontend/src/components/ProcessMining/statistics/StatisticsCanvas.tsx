@@ -12,6 +12,7 @@ import {
 import {
   createContext,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -159,14 +160,24 @@ function toNode(widget: Widget, selected = false): CardNode {
   }
 }
 
-function BoardZoom({ canFit }: { canFit: boolean }) {
+function BoardZoom({
+  canFit,
+  footer,
+}: {
+  canFit: boolean
+  footer: RefObject<HTMLDivElement | null>
+}) {
   const { fitView } = useReactFlow()
   return (
     <CanvasControls
       canFit={canFit}
       onFit={() =>
         fitView({
-          padding: 0.045,
+          padding: {
+            x: 0.045,
+            top: 0.045,
+            bottom: `${(footer.current?.offsetHeight ?? 0) + 12}px`,
+          },
           maxZoom: 1,
           minZoom: 0.01,
           duration: matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -204,6 +215,7 @@ export function StatisticsCanvas({
   const [editLayout, setEditLayout] = useState(false)
   const listMode = compact && !editLayout && widgets.length > 0
   const list = useRef<HTMLDivElement>(null)
+  const footer = useRef<HTMLDivElement>(null)
   const previousCount = useRef(widgets.length)
   useEffect(() => {
     const media = matchMedia("(max-width: 700px)")
@@ -321,64 +333,75 @@ export function StatisticsCanvas({
             <CanvasGrid dots />
           </ReactFlow>
         )}
-        <div className="pm-stat-footer">
-          {widgets.length > 0 && (!compact || listMode) && (
-            <span className="pm-stat-total">
-              Карточек <b>{widgets.length}</b>
-            </span>
-          )}
-          {status}
-          {!compact && widgets.length > 1 && (
-            <button
-              type="button"
-              className="pm-btn pm-stat-arrange"
-              disabled={options.disabled}
-              title={
-                canUndo
-                  ? "Вернуть размеры и расположение карточек"
-                  : "Расположить показатели и графики по сетке под размер экрана"
-              }
-              onClick={(event) => {
-                setArranging(event.detail > 0 ? event.timeStamp : 0)
-                arrange()
-              }}
-            >
-              {canUndo ? (
-                <>
-                  <FiRotateCcw /> Отменить выравнивание
-                </>
-              ) : (
-                <>
-                  <FiLayout /> Выровнять
-                </>
-              )}
-            </button>
-          )}
-          {compact && widgets.length > 0 && (
-            <button
-              type="button"
-              className="pm-btn pm-stat-toggle"
-              onClick={switchLayout}
-              title={
-                listMode
-                  ? "Редактировать раскладку на холсте"
-                  : "Показать карточки списком"
-              }
-            >
-              {listMode ? (
-                <>
-                  <FiGrid /> Холст
-                </>
-              ) : (
-                <>
-                  <FiLayers /> Список
-                </>
-              )}
-            </button>
-          )}
-          {!listMode && (
-            <BoardZoom canFit={widgets.length > 0 && !options.disabled} />
-          )}
+        <div
+          className="pm-canvas-tools pm-stat-footer"
+          data-overlay={!listMode}
+          ref={footer}
+        >
+          <div className="pm-canvas-caption pm-stat-summary">
+            {widgets.length > 0 && (
+              <span className="pm-stat-total">
+                Карточек <b>{widgets.length}</b>
+              </span>
+            )}
+            {status}
+          </div>
+          <div className="pm-stat-navigation">
+            {!compact && widgets.length > 1 && (
+              <button
+                type="button"
+                className="pm-btn pm-stat-arrange"
+                disabled={options.disabled}
+                title={
+                  canUndo
+                    ? "Вернуть размеры и расположение карточек"
+                    : "Расположить показатели и графики по сетке под размер экрана"
+                }
+                onClick={(event) => {
+                  setArranging(event.detail > 0 ? event.timeStamp : 0)
+                  arrange()
+                }}
+              >
+                {canUndo ? (
+                  <>
+                    <FiRotateCcw /> Отменить выравнивание
+                  </>
+                ) : (
+                  <>
+                    <FiLayout /> Выровнять
+                  </>
+                )}
+              </button>
+            )}
+            {compact && widgets.length > 0 && (
+              <button
+                type="button"
+                className="pm-btn pm-stat-toggle"
+                onClick={switchLayout}
+                title={
+                  listMode
+                    ? "Редактировать раскладку на холсте"
+                    : "Показать карточки списком"
+                }
+              >
+                {listMode ? (
+                  <>
+                    <FiGrid /> Холст
+                  </>
+                ) : (
+                  <>
+                    <FiLayers /> Список
+                  </>
+                )}
+              </button>
+            )}
+            {!listMode && (
+              <BoardZoom
+                canFit={widgets.length > 0 && !options.disabled}
+                footer={footer}
+              />
+            )}
+          </div>
         </div>
       </ReactFlowProvider>
     </CanvasContext.Provider>

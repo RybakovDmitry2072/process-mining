@@ -651,15 +651,22 @@
   justify-content: flex-end;
 }
 .pm-analysis-body {
+  --pm-side-width: 340px;
   min-height: 0;
   flex: 1;
-  display: flex;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) 0px;
   position: relative;
+  overflow: clip;
+}
+@media (width > 840px) {
+  .pm-analysis-body:has(> .pm-analysis-side:not([inert])) {
+    grid-template-columns: minmax(0, 1fr) var(--pm-side-width);
+  }
 }
 .pm-map {
   background: var(--pm-canvas);
   position: relative;
-  flex: 1;
   min-width: 0;
 }
 .pm-map-top {
@@ -679,8 +686,7 @@
   gap: 4px;
   pointer-events: auto;
 }
-.pm-map-caption,
-.pm-map-stats {
+.pm-map-caption {
   background: var(--pm-surface);
   border: 1px solid var(--pm-line);
   border-radius: 6px;
@@ -692,17 +698,12 @@
   margin-left: 5px;
   color: var(--pm-text);
 }
-.pm-map-stats,
 .pm-map-controls {
   position: absolute;
   z-index: 5;
   display: flex;
   gap: 8px;
   align-items: center;
-}
-.pm-map-stats {
-  left: 16px;
-  bottom: 14px;
 }
 .pm-map-controls {
   right: 16px;
@@ -712,6 +713,43 @@
 .pm-map-controls .pm-btn {
   min-height: 31px;
   padding: 4px 8px;
+}
+.pm-canvas-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 4px 12px 16px;
+}
+.pm-canvas-tools[data-overlay="true"] {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.pm-canvas-tools[data-overlay="true"]
+  :is(button, .pm-map-controls, .pm-map-minimap) {
+  pointer-events: auto;
+}
+.pm-canvas-tools .pm-map-controls {
+  position: static;
+  margin: 0;
+  flex: none;
+  background: transparent;
+}
+.pm-canvas-caption {
+  padding: 6px 12px;
+  border: 1px solid var(--pm-line);
+  border-radius: 12px;
+  background: var(--pm-surface);
+  color: var(--pm-muted);
+  font-size: 12px;
+}
+:is(.pm-map, .pm-stat-canvas) .react-flow__attribution {
+  top: 0;
+  bottom: auto;
+  background: transparent;
 }
 .pm-map-message {
   position: absolute;
@@ -731,13 +769,14 @@
   pointer-events: all;
 }
 .pm-analysis-side {
-  flex: 0 0 340px;
-  width: 340px;
+  width: var(--pm-side-width);
   background: var(--pm-surface);
   border-left: 1px solid var(--pm-line);
   min-height: 0;
 }
-.pm-analysis-side[hidden],
+.pm-analysis-side[inert] {
+  visibility: hidden;
+}
 .pm-variant-pane[hidden] {
   display: none;
 }
@@ -951,13 +990,16 @@
     max-width: min(30vw, 160px);
   }
   .pm-analysis-side {
-    width: min(340px, 92vw);
+    width: min(var(--pm-side-width), 92vw);
     position: absolute;
     top: 0;
     right: 0;
     bottom: 0;
     z-index: 6;
     box-shadow: -8px 0 20px #17223516;
+  }
+  .pm-analysis-side[inert] {
+    translate: 100% 0;
   }
   .pm-filter-anchor {
     position: static;
@@ -977,9 +1019,6 @@
   }
   .pm-map-top {
     justify-content: flex-end;
-  }
-  .pm-map-stats {
-    bottom: 55px;
   }
 }
 @media (max-width: 525px) {
@@ -1493,6 +1532,17 @@
 .pm-map-review-actions > .pm-btn {
   padding: 5px 8px;
   font-size: 12px;
+}
+@media (width > 840px) {
+  .pm-map-review {
+    flex-wrap: nowrap;
+  }
+  .pm-map-review-content :is(strong, .pm-hint) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 .pm-map-view-menu {
   position: relative;
@@ -2386,10 +2436,6 @@
 .pm-map-tabs .pm-ghost:not([aria-pressed="true"]) {
   color: var(--pm-muted);
 }
-.pm-map-stats {
-  padding: 9px 14px;
-  gap: 16px;
-}
 .pm-map-stats strong {
   color: var(--pm-text);
 }
@@ -2486,14 +2532,6 @@
     padding: 6px 12px;
     font-size: 12px;
   }
-  .pm-map-stats {
-    padding: 6px 8px;
-    gap: 8px;
-    left: 8px;
-    font-size: 11px;
-    max-width: calc(100% - 16px);
-    flex-wrap: wrap;
-  }
   .pm-map-controls {
     right: 8px;
     gap: 4px;
@@ -2518,9 +2556,6 @@
   .pm-analysis-header .pm-btn {
     padding: 6px;
     font-size: 12px;
-  }
-  .pm-map-stats {
-    bottom: 58px;
   }
   .pm-header .pm-stat-header-actions {
     flex-wrap: wrap;
@@ -2582,18 +2617,16 @@
   .pm .pm-data-option:active {
     scale: 0.985;
   }
-  .pm .pm-analysis-side {
+  .pm-analysis-body {
     transition:
-      opacity 195ms ease,
-      translate 235ms var(--pm-ease-enter);
-    @starting-style {
-      opacity: 0;
-      translate: 22px 0;
-    }
+      opacity 185ms ease,
+      translate 245ms var(--pm-ease-enter),
+      grid-template-columns var(--pm-motion-panel) ease-in-out;
   }
-  .pm .pm-analysis-side[hidden] {
-    opacity: 0;
-    translate: 22px 0;
+  .pm-analysis-side {
+    transition:
+      translate var(--pm-motion-panel) ease-in-out,
+      visibility var(--pm-motion-panel) linear;
   }
   .pm-filter-anchor > button > svg:last-child,
   .pm summary > svg,

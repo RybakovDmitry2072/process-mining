@@ -298,7 +298,6 @@ export function AnalysisScreen({
     ({ from_activity, to_activity }) =>
       from_activity === source && to_activity === target,
   )
-  const summary = frame?.summary
   const filterChips = analysisFilterChips(filters)
   const showEdge = useCallback((item: GraphEdge) => {
     setActiveEdge(edgeId(item))
@@ -653,6 +652,7 @@ export function AnalysisScreen({
             <>
               <ProcessMap
                 graph={frame.graph}
+                summary={frame.summary}
                 fullGraph={fullAnalysis.data?.data.graph}
                 layout={frame.layout}
                 direction={frame.direction}
@@ -678,21 +678,8 @@ export function AnalysisScreen({
               )}
             </>
           )}
-          {summary && (
-            <div className="pm-map-stats">
-              <span>
-                События <strong>{number(summary.event_count)}</strong>
-              </span>
-              <span>
-                Экземпляры <strong>{number(summary.case_count)}</strong>
-              </span>
-              <span>
-                Сценарии <strong>{number(summary.variant_count)}</strong>
-              </span>
-            </div>
-          )}
         </main>
-        <aside className="pm-analysis-side" hidden={!panelOpen}>
+        <aside className="pm-analysis-side" inert={!panelOpen}>
           {rulesOpen && frame && !showingDetail && view !== "statistics" && (
             <PrecedenceCheck
               logId={logId}

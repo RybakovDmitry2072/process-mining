@@ -13,7 +13,13 @@ import {
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import type { ElkNode } from "elkjs/lib/elk-api.js"
-import { type CSSProperties, type ReactNode, useMemo, useState } from "react"
+import {
+  type CSSProperties,
+  type ReactNode,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { FiAlertTriangle } from "react-icons/fi"
 import type { TransitionSlaResult } from "@/client"
 import { useColorMode } from "@/components/ui/color-mode"
@@ -280,6 +286,7 @@ function defaultDetail(count: number, limit: number) {
 interface Props {
   fullGraph?: Analysis["graph"]
   graph: Analysis["graph"]
+  summary: Analysis["summary"]
   layout: ElkNode
   direction: LayoutDirection
   pulse: number
@@ -298,6 +305,7 @@ interface Props {
 
 export function ProcessMap({
   graph,
+  summary,
   fullGraph = graph,
   layout,
   direction,
@@ -317,6 +325,7 @@ export function ProcessMap({
   const { colorMode } = useColorMode()
   const palette = edgePalettes[colorMode === "dark" ? "dark" : "light"]
   const [mapFocus, setMapFocus] = useState("")
+  const toolsRef = useRef<HTMLDivElement>(null)
   const canShowShared =
     comparison.length > 1 &&
     graph.edges.some(({ variant_ids }) =>
@@ -718,35 +727,53 @@ export function ProcessMap({
           </output>
         )}
       </ReactFlow>
-      <div className="pm-map-tools">
-        {(nodes.length > 7 || edges.length > 12) && (
-          <MiniMap
-            className="pm-map-minimap"
-            style={{ width: 150, height: 58 }}
-            ariaLabel="Мини-карта процесса"
-            nodeBorderRadius={12}
-            nodeColor={(node) =>
-              node.data.active || node.data.highlighted
-                ? palette.selected
-                : "var(--pm-muted)"
+      <div
+        className="pm-canvas-tools pm-map-tools"
+        data-overlay="true"
+        ref={toolsRef}
+      >
+        <div className="pm-canvas-caption pm-map-stats">
+          <span>
+            События <strong>{number(summary.event_count)}</strong>
+          </span>
+          <span>
+            Экземпляры <strong>{number(summary.case_count)}</strong>
+          </span>
+          <span>
+            Сценарии <strong>{number(summary.variant_count)}</strong>
+          </span>
+        </div>
+        <div className="pm-map-navigation">
+          {(nodes.length > 7 || edges.length > 12) && (
+            <MiniMap
+              className="pm-map-minimap"
+              style={{ width: 120, height: 44 }}
+              ariaLabel="Мини-карта процесса"
+              nodeBorderRadius={12}
+              nodeColor={(node) =>
+                node.data.active || node.data.highlighted
+                  ? palette.selected
+                  : "var(--pm-muted)"
+              }
+              maskColor="color-mix(in srgb, var(--pm-soft) 65%, transparent)"
+              pannable
+              zoomable
+            />
+          )}
+          <MapCamera
+            direction={direction}
+            layout={layout}
+            toolsRef={toolsRef}
+            nodes={nodes}
+            edges={edges}
+            cameraTarget={cameraTarget}
+            selectedIds={
+              selectedEdge
+                ? [selectedEdge.source, selectedEdge.target]
+                : undefined
             }
-            maskColor="color-mix(in srgb, var(--pm-soft) 65%, transparent)"
-            pannable
-            zoomable
           />
-        )}
-        <MapCamera
-          direction={direction}
-          layout={layout}
-          nodes={nodes}
-          edges={edges}
-          cameraTarget={cameraTarget}
-          selectedIds={
-            selectedEdge
-              ? [selectedEdge.source, selectedEdge.target]
-              : undefined
-          }
-        />
+        </div>
       </div>
     </ReactFlowProvider>
   )

@@ -1,6 +1,6 @@
 import { type Edge, type Node, useReactFlow, useStore } from "@xyflow/react"
 import type { ElkNode } from "elkjs/lib/elk-api.js"
-import { useCallback, useLayoutEffect, useRef } from "react"
+import { type RefObject, useCallback, useLayoutEffect, useRef } from "react"
 import { CanvasControls } from "./CanvasControls"
 import type { LayoutDirection } from "./graphLayout"
 
@@ -9,6 +9,7 @@ interface Props {
   direction: LayoutDirection
   nodes: Node[]
   edges: Edge[]
+  toolsRef: RefObject<HTMLDivElement | null>
   selectedIds?: string[]
   cameraTarget?: string[]
 }
@@ -18,6 +19,7 @@ export function MapCamera({
   direction,
   nodes,
   edges,
+  toolsRef,
   selectedIds,
   cameraTarget,
 }: Props) {
@@ -27,6 +29,9 @@ export function MapCamera({
   const previous = useRef<LayoutDirection | undefined>(undefined)
   const fit = useCallback(
     (overview: boolean, animate: boolean) => {
+      const availableHeight = height - (toolsRef.current?.offsetHeight ?? 0)
+      if (availableHeight <= 0) return Promise.resolve(false)
+
       const ids = new Set(edges.map((edge) => edge.id))
       const vertical = direction === "vertical"
       let left = Infinity,
@@ -52,7 +57,7 @@ export function MapCamera({
       const margin = width < 600 ? 12 : 36
       const fitZoom = Math.min(
         (width - 2 * margin) / (right - left),
-        (height - 2 * margin) / (bottom - top),
+        (availableHeight - 2 * margin) / (bottom - top),
         1,
       )
       // Two adjacent branches still fit on a narrow phone. On long routes
@@ -65,7 +70,7 @@ export function MapCamera({
             ? 0.82
             : 0.86
       let x = (width - (left + right) * zoom) / 2
-      let y = (height - (top + bottom) * zoom) / 2
+      let y = (availableHeight - (top + bottom) * zoom) / 2
       if (!overview && zoom > fitZoom) {
         const start = nodes.reduce((first, n) =>
           n.position[vertical ? "y" : "x"] <
@@ -78,9 +83,10 @@ export function MapCamera({
           : margin - left * zoom
         y = vertical
           ? margin - top * zoom
-          : bottom * zoom - top * zoom < height
+          : bottom * zoom - top * zoom < availableHeight
             ? y
-            : height / 2 - (start.position.y + (start.height ?? 0) / 2) * zoom
+            : availableHeight / 2 -
+              (start.position.y + (start.height ?? 0) / 2) * zoom
       }
       return setViewport(
         { x, y, zoom },
@@ -93,7 +99,7 @@ export function MapCamera({
         },
       )
     },
-    [direction, layout, edges, nodes, height, width, setViewport],
+    [direction, layout, edges, nodes, height, width, toolsRef, setViewport],
   )
   useLayoutEffect(() => {
     if (!width || !height || !nodes.length || previous.current === direction)
