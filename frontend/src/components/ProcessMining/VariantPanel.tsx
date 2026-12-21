@@ -44,7 +44,11 @@ interface Props {
   setPage: (page: number) => void
   onFilter: (filters: VariantFilters) => void
   selected: string[]
-  applied: string[]
+  applied: string[] | undefined
+  selectAll: () => void
+  clearSelection: () => void
+  selectingAll: boolean
+  selectionError: unknown
   toggle: (id: string) => void
   apply: () => void
   compare: () => void
@@ -62,6 +66,10 @@ export function VariantPanel({
   onFilter,
   selected,
   applied,
+  selectAll,
+  clearSelection,
+  selectingAll,
+  selectionError,
   toggle,
   apply,
   compare,
@@ -75,7 +83,15 @@ export function VariantPanel({
   const range = mode === "most_frequent" ? undefined : ranges[mode]
   const reversed =
     minimum !== "" && maximum !== "" && Number(minimum) > Number(maximum)
+  const selectedIds = new Set(selected)
+  const hasScenarios = !!data?.total
+  const allSelected =
+    hasScenarios &&
+    selectedIds.size === data.total &&
+    data.items.every(({ variant_id }) => selectedIds.has(variant_id))
+  const partiallySelected = selectedIds.size > 0 && !allSelected
   const changed =
+    applied === undefined ||
     selected.length !== applied.length ||
     selected.some((id) => !applied.includes(id))
 
@@ -173,6 +189,27 @@ export function VariantPanel({
           </div>
         </form>
       )}
+      <label className="pm-variant-select-all">
+        <input
+          type="checkbox"
+          checked={allSelected}
+          ref={(input) => {
+            if (input) input.indeterminate = partiallySelected
+          }}
+          disabled={selectingAll || (!hasScenarios && !selectedIds.size)}
+          onChange={() => {
+            if (allSelected || !hasScenarios) clearSelection()
+            else selectAll()
+          }}
+        />
+        <span>{selectingAll ? "Выбираем сценарии…" : "Выбрать все"}</span>
+      </label>
+      {selectionError != null && (
+        <Problem
+          error={selectionError}
+          fallback="Не удалось выбрать все сценарии."
+        />
+      )}
       <div className="pm-variant-scroll">
         {error != null && (
           <Problem
@@ -195,13 +232,14 @@ export function VariantPanel({
               return (
                 <div
                   className="pm-variant-row"
-                  data-checked={selected.includes(item.variant_id)}
+                  data-checked={selectedIds.has(item.variant_id)}
                   key={item.variant_id}
                 >
                   <input
                     type="checkbox"
                     aria-label={`Выбрать ${title}`}
-                    checked={selected.includes(item.variant_id)}
+                    checked={selectedIds.has(item.variant_id)}
+                    disabled={selectingAll}
                     onChange={() => toggle(item.variant_id)}
                   />
                   <button
@@ -240,7 +278,7 @@ export function VariantPanel({
         <button
           type="button"
           className="pm-btn"
-          disabled={selected.length !== 2}
+          disabled={selectingAll || selected.length !== 2}
           onClick={compare}
         >
           Сравнить два маршрута
@@ -248,12 +286,10 @@ export function VariantPanel({
         <button
           type="button"
           className="pm-btn pm-primary"
-          disabled={!changed}
+          disabled={selectingAll || !changed}
           onClick={apply}
         >
-          {selected.length
-            ? "Показать выбранные сценарии"
-            : "Показать все сценарии"}
+          {selected.length ? "Показать выбранные сценарии" : "Очистить карту"}
         </button>
       </footer>
     </section>

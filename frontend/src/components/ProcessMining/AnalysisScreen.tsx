@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useCallback, useEffect, useId, useMemo, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import {
   FiArrowLeft,
   FiCheckSquare,
@@ -42,16 +42,17 @@ import { VariantComparison } from "./VariantComparison"
 import { VariantPanel } from "./VariantPanel"
 
 const VARIANT_PAGE_SIZE = 10
+const VARIANT_SELECTION_PAGE_SIZE = 100
 const MAP_DIRECTIONS = [
   { value: "horizontal", label: "Горизонтально" },
   { value: "vertical", label: "Вертикально" },
 ] as const
 
-function readAppliedScenarios(key: string): [string, number][] {
+function readAppliedScenarios(key: string): [string, number][] | undefined {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]")
-    if (!Array.isArray(saved)) return []
-    return saved.filter(
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null")
+    if (!Array.isArray(saved)) return
+    const valid = saved.filter(
       (entry): entry is [string, number] =>
         Array.isArray(entry) &&
         entry.length === 2 &&
@@ -60,15 +61,27 @@ function readAppliedScenarios(key: string): [string, number][] {
         Number.isSafeInteger(entry[1]) &&
         entry[1] > 0,
     )
+    return valid.length || saved.length === 0 ? valid : undefined
   } catch {
-    return []
+    return undefined
+  }
+}
+
+function numberScenarios(previous: Record<string, number>, ids: string[]) {
+  const fresh = ids.filter((id) => previous[id] === undefined)
+  if (!fresh.length) return previous
+  const offset =
+    Object.values(previous).reduce((max, value) => Math.max(max, value), 0) + 1
+  return {
+    ...previous,
+    ...Object.fromEntries(fresh.map((id, i) => [id, offset + i])),
   }
 }
 
 function useLogAnalysis(
   logId: string,
   mapFilters: AnalysisFilters,
-  visibleRoutes: string[],
+  visibleRoutes: string[] | undefined,
   comparing: boolean,
 ) {
   return useQuery({
@@ -86,7 +99,7 @@ function useLogAnalysis(
         return {
           data,
           filters: mapFilters,
-          applied: visibleRoutes,
+          applied: visibleRoutes ?? [],
           comparing,
         }
       } finally {
@@ -151,11 +164,17 @@ export function AnalysisScreen({
   const [savedScenarios] = useState(() =>
     readAppliedScenarios(scenarioPreferenceKey),
   )
-  const [applied, setApplied] = useState(() => savedScenarios.map(([id]) => id))
-  const [selected, setSelected] = useState(applied)
+  const [applied, setApplied] = useState(() =>
+    savedScenarios?.map(([id]) => id),
+  )
+  const [selected, setSelected] = useState(() => applied ?? [])
+  const selectionRequest = useRef<AbortController | null>(null)
+  const [selectingAll, setSelectingAll] = useState(false)
+  const [selectionError, setSelectionError] = useState<unknown>()
+  useEffect(() => () => selectionRequest.current?.abort(), [])
   const [compareIds, setCompareIds] = useState<string[]>()
   const [numbering, setNumbering] = useState<Record<string, number>>(() =>
-    Object.fromEntries(savedScenarios),
+    Object.fromEntries(savedScenarios ?? []),
   )
   const [variantDetail, setVariantDetail] = useState<VariantItem>()
   const [cameraTarget, setCameraTarget] = useState<string[]>()
@@ -177,7 +196,7 @@ export function AnalysisScreen({
   const mapFilters = useMemo(
     () => ({
       ...filters,
-      ...(visibleRoutes.length > 0 && { variant_ids: visibleRoutes }),
+      ...(visibleRoutes !== undefined && { variant_ids: visibleRoutes }),
     }),
     [filters, visibleRoutes],
   )
@@ -188,7 +207,7 @@ export function AnalysisScreen({
     !!compareIds,
   )
   // Shares the active query when unfiltered, including after clearing filters.
-  const fullAnalysis = useLogAnalysis(logId, {}, [], false)
+  const fullAnalysis = useLogAnalysis(logId, {}, undefined, false)
   const layoutOptions = useMemo(
     () => graphLayoutOptions(analysis.data?.data, direction),
     [analysis.data, direction],
@@ -203,39 +222,30 @@ export function AnalysisScreen({
     enabled: activitiesRequested || statisticsOpen || rulesOpen,
     staleTime: Infinity,
   })
+  function searchVariants(page: number, pageSize: number) {
+    return LogsService.searchVariants({
+      logId,
+      requestBody: {
+        filters,
+        variant_filters: variantFilters,
+        sort_by: "case_count",
+        sort_order: "desc",
+        page,
+        page_size: pageSize,
+      },
+    })
+  }
+
   const variants = useQuery({
     queryKey: ["log-variants", logId, filters, variantFilters, variantPage],
-    queryFn: () =>
-      LogsService.searchVariants({
-        logId,
-        requestBody: {
-          filters,
-          variant_filters: variantFilters,
-          sort_by: "case_count",
-          sort_order: "desc",
-          page: variantPage,
-          page_size: VARIANT_PAGE_SIZE,
-        },
-      }),
+    queryFn: () => searchVariants(variantPage, VARIANT_PAGE_SIZE),
     staleTime: Infinity,
   })
 
   useEffect(() => {
     if (!variants.data?.items.length) return
-    const items = variants.data.items
-    setNumbering((previous) => {
-      const fresh = items.filter(
-        ({ variant_id }) => previous[variant_id] === undefined,
-      )
-      if (!fresh.length) return previous
-      const offset = Math.max(0, ...Object.values(previous)) + 1
-      return {
-        ...previous,
-        ...Object.fromEntries(
-          fresh.map(({ variant_id }, i) => [variant_id, offset + i]),
-        ),
-      }
-    })
+    const ids = variants.data.items.map(({ variant_id }) => variant_id)
+    setNumbering((previous) => numberScenarios(previous, ids))
   }, [variants.data])
 
   const currentFrame = useMemo(() => {
@@ -327,6 +337,7 @@ export function AnalysisScreen({
   }
 
   function applyFilters(next: AnalysisFilters) {
+    cancelSelectAll()
     setFilters(next)
     setVariantPage(1)
     setCasePage(1)
@@ -334,8 +345,58 @@ export function AnalysisScreen({
   }
 
   function updateVariantFilters(next: VariantFilters) {
+    cancelSelectAll()
     setVariantFilters(next)
     setVariantPage(1)
+  }
+
+  function cancelSelectAll() {
+    selectionRequest.current?.abort()
+    selectionRequest.current = null
+    setSelectingAll(false)
+    setSelectionError(undefined)
+  }
+
+  async function selectAll() {
+    if (!variants.data || selectionRequest.current) return
+    const controller = new AbortController()
+    const { signal } = controller
+    selectionRequest.current = controller
+    setSelectingAll(true)
+    setSelectionError(undefined)
+
+    try {
+      const { items, total } = variants.data
+      const ids = new Set<string>()
+      if (items.length === total) {
+        for (const { variant_id } of items) ids.add(variant_id)
+      } else {
+        let lastPage = 1
+        for (let page = 1; page <= lastPage; page++) {
+          const request = searchVariants(page, VARIANT_SELECTION_PAGE_SIZE)
+          const cancel = () => request.cancel()
+          signal.addEventListener("abort", cancel, { once: true })
+          try {
+            const result = await request
+            signal.throwIfAborted()
+            lastPage = Math.ceil(result.total / result.page_size)
+            for (const { variant_id } of result.items) ids.add(variant_id)
+          } finally {
+            signal.removeEventListener("abort", cancel)
+          }
+        }
+      }
+      const next = [...ids]
+      setNumbering((previous) => numberScenarios(previous, next))
+      setSelected(next)
+    } catch (error) {
+      if (!signal.aborted) setSelectionError(error)
+    } finally {
+      if (selectionRequest.current === controller) {
+        selectionRequest.current = null
+        setSelectingAll(false)
+      }
+    }
   }
 
   function applySelected() {
@@ -343,15 +404,11 @@ export function AnalysisScreen({
     setFocusFrequent(false)
     setApplied(selected)
     try {
-      if (selected.length) {
-        const saved = selected.map((id, index) => [
-          id,
-          numbering[id] ?? index + 1,
-        ])
-        localStorage.setItem(scenarioPreferenceKey, JSON.stringify(saved))
-      } else {
-        localStorage.removeItem(scenarioPreferenceKey)
-      }
+      const saved = selected.map((id, index) => [
+        id,
+        numbering[id] ?? index + 1,
+      ])
+      localStorage.setItem(scenarioPreferenceKey, JSON.stringify(saved))
     } catch {
       // The selected scenarios still apply until the journal is closed.
     }
@@ -554,7 +611,7 @@ export function AnalysisScreen({
                       aria-label="Самый частый маршрут"
                       aria-pressed={focusFrequent}
                       onClick={() => setFocusFrequent(!focusFrequent)}
-                      disabled={visibleRoutes.length > 0}
+                      disabled={visibleRoutes !== undefined}
                       title={`${number(frame.frequent.case_count)} экземпляров · ${percent(frame.frequent.case_share)}`}
                     >
                       <FiGitBranch aria-hidden="true" />
@@ -661,7 +718,7 @@ export function AnalysisScreen({
                 mainRoute={frame.frequent?.activities}
                 slaResults={sla.report.data}
                 focusedRoute={
-                  focusFrequent && visibleRoutes.length === 0
+                  focusFrequent && visibleRoutes === undefined
                     ? frame.frequent?.activities
                     : undefined
                 }
@@ -730,6 +787,13 @@ export function AnalysisScreen({
               onFilter={updateVariantFilters}
               selected={selected}
               applied={applied}
+              selectAll={selectAll}
+              clearSelection={() => {
+                setSelected([])
+                setSelectionError(undefined)
+              }}
+              selectingAll={selectingAll}
+              selectionError={selectionError}
               toggle={(id) =>
                 setSelected((previous) =>
                   previous.includes(id)

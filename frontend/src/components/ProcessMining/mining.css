@@ -815,6 +815,18 @@
   min-height: 0;
   overflow: auto;
 }
+.pm-variant-select-all {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pm-variant-select-all:has(input:disabled) {
+  color: var(--pm-muted);
+  cursor: default;
+}
 .pm-variant-columns,
 .pm-variant-open {
   display: grid;
@@ -844,12 +856,16 @@
 .pm-variant-row[data-checked="true"] {
   background: var(--pm-soft);
 }
-.pm-variant-row input {
+.pm-variant-row input,
+.pm-variant-select-all input {
   width: 15px;
   height: 15px;
   accent-color: var(--pm-primary);
   cursor: pointer;
   flex: 0 0 auto;
+}
+.pm-variant-select-all input:disabled {
+  cursor: default;
 }
 .pm-variant-open {
   flex: 1;
