@@ -13,7 +13,7 @@ import {
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import type { ElkNode } from "elkjs/lib/elk-api.js"
-import { type CSSProperties, useMemo, useState } from "react"
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react"
 import { FiAlertTriangle } from "react-icons/fi"
 import type { TransitionSlaResult } from "@/client"
 import { useColorMode } from "@/components/ui/color-mode"
@@ -289,6 +289,9 @@ interface Props {
   cameraTarget?: string[]
   slaResults?: TransitionSlaResult[]
   mode: "frequency" | "time"
+  optionsId: string
+  optionsHidden: boolean
+  optionsToggle: ReactNode
   activeEdge: string | undefined
   showEdge: (edge: GraphEdge) => void
 }
@@ -305,6 +308,9 @@ export function ProcessMap({
   cameraTarget,
   slaResults,
   mode,
+  optionsId,
+  optionsHidden,
+  optionsToggle,
   activeEdge,
   showEdge,
 }: Props) {
@@ -636,49 +642,54 @@ export function ProcessMap({
   const pinnedNode = nodes.find((node) => node.id === pinned)
   return (
     <ReactFlowProvider>
-      <div className="pm-map-options">
-        <details className="pm-map-detail-level">
-          <summary>
-            Детализация · {nodes.length}/{graph.nodes.length} действий ·{" "}
-            {edges.length}/{graph.edges.length} переходов
-          </summary>
-          <div className="pm-map-detail-sliders">
-            <MapDetailSlider
-              label="Переходы"
-              value={transitionDetail}
-              onCommit={setTransitionDetail}
-            />
-            <MapDetailSlider
-              label="Действия"
-              value={activityDetail}
-              onCommit={setActivityDetail}
-            />
+      <div className="pm-map-panel-row" id={optionsId} inert={optionsHidden}>
+        <div className="pm-map-panel-content">
+          <div className="pm-map-options">
+            <details className="pm-map-detail-level">
+              <summary>
+                Детализация · {nodes.length}/{graph.nodes.length} действий ·{" "}
+                {edges.length}/{graph.edges.length} переходов
+              </summary>
+              <div className="pm-map-detail-sliders">
+                <MapDetailSlider
+                  label="Переходы"
+                  value={transitionDetail}
+                  onCommit={setTransitionDetail}
+                />
+                <MapDetailSlider
+                  label="Действия"
+                  value={activityDetail}
+                  onCommit={setActivityDetail}
+                />
+              </div>
+            </details>
+            {comparison.length > 0 && (
+              <label className="pm-map-focus">
+                Подсветка
+                <select
+                  value={focused ?? ""}
+                  onChange={(event) => setMapFocus(event.currentTarget.value)}
+                >
+                  <option value="">Без подсветки</option>
+                  {comparison.map(({ id, label, number }) => (
+                    <option key={id} value={id}>
+                      {label
+                        ? `Маршрут ${label} · №${number}`
+                        : `Сценарий №${number}`}
+                    </option>
+                  ))}
+                  {comparison.length > 1 && (
+                    <option value={sharedFocus} disabled={!canShowShared}>
+                      {canShowShared ? "Общие переходы" : "Нет общих переходов"}
+                    </option>
+                  )}
+                </select>
+              </label>
+            )}
           </div>
-        </details>
-        {comparison.length > 0 && (
-          <label className="pm-map-focus">
-            Подсветка
-            <select
-              value={focused ?? ""}
-              onChange={(event) => setMapFocus(event.currentTarget.value)}
-            >
-              <option value="">Без подсветки</option>
-              {comparison.map(({ id, label, number }) => (
-                <option key={id} value={id}>
-                  {label
-                    ? `Маршрут ${label} · №${number}`
-                    : `Сценарий №${number}`}
-                </option>
-              ))}
-              {comparison.length > 1 && (
-                <option value={sharedFocus} disabled={!canShowShared}>
-                  {canShowShared ? "Общие переходы" : "Нет общих переходов"}
-                </option>
-              )}
-            </select>
-          </label>
-        )}
+        </div>
       </div>
+      {optionsToggle}
       <ReactFlow<MapNode, MapEdge>
         colorMode={colorMode}
         nodes={renderedNodes}

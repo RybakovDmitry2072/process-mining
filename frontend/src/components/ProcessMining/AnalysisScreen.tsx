@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import {
   FiArrowLeft,
   FiCheckSquare,
+  FiChevronDown,
   FiGitBranch,
   FiSliders,
 } from "react-icons/fi"
@@ -106,6 +107,8 @@ export function AnalysisScreen({
   setStatisticsOpen: (open: boolean) => void
 }) {
   const labelId = useId()
+  const mapToolbarId = useId()
+  const mapOptionsId = useId()
   const [analysisView, setView] = useState<"map" | "cases">("map")
   const [statisticsVisited, setStatisticsVisited] = useState(statisticsOpen)
   const view = statisticsOpen ? "statistics" : analysisView
@@ -134,6 +137,7 @@ export function AnalysisScreen({
   })
   const [focusFrequent, setFocusFrequent] = useState(false)
   const [mode, setMode] = useState<"frequency" | "time">("frequency")
+  const [mapControlsVisible, setMapControlsVisible] = useState(true)
   const [activitiesRequested, setActivitiesRequested] = useState(false)
   const [filters, setFilters] = useState<AnalysisFilters>({})
   const [statisticsActions, setStatisticsActions] =
@@ -373,6 +377,23 @@ export function AnalysisScreen({
     setView("cases")
   }
 
+  const mapControlsLabel = mapControlsVisible
+    ? "Скрыть панель карты"
+    : "Показать панель карты"
+  const mapControlsToggle = (
+    <button
+      type="button"
+      className="pm-map-panel-toggle"
+      aria-label={mapControlsLabel}
+      title={mapControlsLabel}
+      aria-controls={frame ? `${mapToolbarId} ${mapOptionsId}` : mapToolbarId}
+      aria-expanded={mapControlsVisible}
+      onClick={() => setMapControlsVisible((visible) => !visible)}
+    >
+      <FiChevronDown aria-hidden="true" />
+    </button>
+  )
+
   return (
     <div
       className={`pm pm-analysis ${view === "cases" ? "pm-analysis-cases" : ""}`}
@@ -496,91 +517,103 @@ export function AnalysisScreen({
         )}
       <div className="pm-analysis-body" hidden={view !== "map"}>
         <main className="pm-map" aria-label="Карта процесса">
-          <div className="pm-map-top">
-            <span className="pm-map-caption">
-              На стрелках{" "}
-              <strong>
-                {mode === "frequency" ? "число переходов" : "медиана интервала"}
-              </strong>
-            </span>
-            <div className="pm-map-tabs">
-              <button
-                type="button"
-                className="pm-btn pm-ghost"
-                aria-label="Проверка правила"
-                aria-pressed={rulesOpen}
-                onClick={() => {
-                  setRulesOpen(!rulesOpen)
-                  if (!rulesOpen) setAuxiliaryPanelOpen(true)
-                  setActiveEdge(undefined)
-                }}
-              >
-                <FiCheckSquare aria-hidden="true" />
-                <span className="pm-full-label">Проверка правила</span>
-                <span className="pm-short-label">Правило</span>
-              </button>
-              {frame?.frequent && (
-                <button
-                  type="button"
-                  className="pm-btn pm-ghost"
-                  aria-label="Самый частый маршрут"
-                  aria-pressed={focusFrequent}
-                  onClick={() => setFocusFrequent(!focusFrequent)}
-                  disabled={visibleRoutes.length > 0}
-                  title={`${number(frame.frequent.case_count)} экземпляров · ${percent(frame.frequent.case_share)}`}
-                >
-                  <FiGitBranch aria-hidden="true" />
-                  <span className="pm-full-label">Самый частый маршрут</span>
-                  <span className="pm-short-label">Частый путь</span>
-                </button>
-              )}
+          <div
+            className="pm-map-panel-row"
+            id={mapToolbarId}
+            inert={!mapControlsVisible}
+          >
+            <div className="pm-map-panel-content">
+              <div className="pm-map-top">
+                <span className="pm-map-caption">
+                  На стрелках{" "}
+                  <strong>
+                    {mode === "frequency"
+                      ? "число переходов"
+                      : "медиана интервала"}
+                  </strong>
+                </span>
+                <div className="pm-map-tabs">
+                  <button
+                    type="button"
+                    className="pm-btn pm-ghost"
+                    aria-label="Проверка правила"
+                    aria-pressed={rulesOpen}
+                    onClick={() => {
+                      setRulesOpen(!rulesOpen)
+                      if (!rulesOpen) setAuxiliaryPanelOpen(true)
+                      setActiveEdge(undefined)
+                    }}
+                  >
+                    <FiCheckSquare aria-hidden="true" />
+                    <span className="pm-full-label">Проверка правила</span>
+                    <span className="pm-short-label">Правило</span>
+                  </button>
+                  {frame?.frequent && (
+                    <button
+                      type="button"
+                      className="pm-btn pm-ghost"
+                      aria-label="Самый частый маршрут"
+                      aria-pressed={focusFrequent}
+                      onClick={() => setFocusFrequent(!focusFrequent)}
+                      disabled={visibleRoutes.length > 0}
+                      title={`${number(frame.frequent.case_count)} экземпляров · ${percent(frame.frequent.case_share)}`}
+                    >
+                      <FiGitBranch aria-hidden="true" />
+                      <span className="pm-full-label">
+                        Самый частый маршрут
+                      </span>
+                      <span className="pm-short-label">Частый путь</span>
+                    </button>
+                  )}
 
-              <MapMetricSwitch
-                time={mode === "time"}
-                timeLabel="Время между событиями"
-                onChange={(time) => setMode(time ? "time" : "frequency")}
-              />
-              <div className="pm-map-view-menu">
-                <AnalysisMenu
-                  icon={<FiSliders aria-hidden="true" />}
-                  label="Вид карты"
-                  panelLabel="Настройки вида карты"
-                >
-                  {(close) => (
-                    <div className="pm-map-view-options">
-                      <fieldset className="pm-map-directions">
-                        <legend>Направление</legend>
-                        {MAP_DIRECTIONS.map(({ value, label }) => (
+                  <MapMetricSwitch
+                    time={mode === "time"}
+                    timeLabel="Время между событиями"
+                    onChange={(time) => setMode(time ? "time" : "frequency")}
+                  />
+                  <div className="pm-map-view-menu">
+                    <AnalysisMenu
+                      icon={<FiSliders aria-hidden="true" />}
+                      label="Вид карты"
+                      panelLabel="Настройки вида карты"
+                    >
+                      {(close) => (
+                        <div className="pm-map-view-options">
+                          <fieldset className="pm-map-directions">
+                            <legend>Направление</legend>
+                            {MAP_DIRECTIONS.map(({ value, label }) => (
+                              <button
+                                key={value}
+                                type="button"
+                                className="pm-btn pm-ghost"
+                                aria-pressed={direction === value}
+                                onClick={() => {
+                                  updateDirection(value)
+                                  close()
+                                }}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </fieldset>
+
                           <button
-                            key={value}
                             type="button"
                             className="pm-btn pm-ghost"
-                            aria-pressed={direction === value}
                             onClick={() => {
-                              updateDirection(value)
+                              updateReviewVisibility(!reviewHidden)
                               close()
                             }}
                           >
-                            {label}
+                            {reviewHidden
+                              ? "Показать подсказку"
+                              : "Скрыть подсказку"}
                           </button>
-                        ))}
-                      </fieldset>
-
-                      <button
-                        type="button"
-                        className="pm-btn pm-ghost"
-                        onClick={() => {
-                          updateReviewVisibility(!reviewHidden)
-                          close()
-                        }}
-                      >
-                        {reviewHidden
-                          ? "Показать подсказку"
-                          : "Скрыть подсказку"}
-                      </button>
-                    </div>
-                  )}
-                </AnalysisMenu>
+                        </div>
+                      )}
+                    </AnalysisMenu>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -599,6 +632,7 @@ export function AnalysisScreen({
               }}
             />
           )}
+          {!frame && mapControlsToggle}
           {analysisError && (
             <div className={frame ? "pm-map-update-error" : "pm-map-message"}>
               <Problem
@@ -632,6 +666,9 @@ export function AnalysisScreen({
                     : undefined
                 }
                 mode={mode}
+                optionsId={mapOptionsId}
+                optionsHidden={!mapControlsVisible}
+                optionsToggle={mapControlsToggle}
                 activeEdge={activeEdge}
                 pulse={pulse}
                 showEdge={showEdge}
