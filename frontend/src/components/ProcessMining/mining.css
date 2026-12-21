@@ -736,7 +736,7 @@
   position: static;
   margin: 0;
   flex: none;
-  background: transparent;
+  background: var(--pm-surface);
 }
 .pm-canvas-caption {
   padding: 6px 12px;

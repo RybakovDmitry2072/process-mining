@@ -125,7 +125,7 @@
   position: static;
   margin: 0;
   flex: none;
-  background: transparent;
+  background: var(--pm-surface);
   overflow: hidden;
 }
 .pm-pinned-operation {

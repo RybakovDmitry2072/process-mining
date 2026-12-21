@@ -106,7 +106,7 @@
 .pm-stat-navigation :is(.pm-stat-arrange, .pm-stat-toggle) {
   min-height: 36px;
   border-radius: 12px;
-  background: transparent;
+  background: var(--pm-surface);
   color: var(--pm-muted);
 }
 .pm-stat-navigation :is(.pm-stat-arrange, .pm-stat-toggle):hover:not(:disabled) {
