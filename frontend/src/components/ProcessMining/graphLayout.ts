@@ -1,10 +1,10 @@
 import ELK, { type ElkNode, type ElkPoint } from "elkjs/lib/elk-api.js"
 import ElkWorker from "elkjs/lib/elk-worker.min.js?worker"
-import { type Analysis, edgeId } from "./model"
+import { type Analysis, duration, edgeId, number } from "./model"
 
 let elk: InstanceType<typeof ELK> | undefined
-export const nodeWidth = 176
-export const nodeHeight = 56
+export const nodeWidth = 208
+export const nodeHeight = 82
 export type LayoutDirection = "horizontal" | "vertical"
 
 type LayoutEdge = NonNullable<ElkNode["edges"]>[number]
@@ -13,6 +13,7 @@ function simpleRouteLayout(
   ids: string[],
   edges: LayoutEdge[],
   main: string[],
+  direction: LayoutDirection,
 ): ElkNode | undefined {
   if (main.length < 2) return
   const mainColumns = new Map(main.map((id, index) => [id, index]))
@@ -40,15 +41,21 @@ function simpleRouteLayout(
   }
   if (main.length + branches.size !== ids.length) return
 
+  const vertical = direction === "vertical"
+  const pairedEdges = new Set(edges.map((edge) => edge.id))
+  const gap = edges.reduce(
+    (size, edge) => Math.max(size, (edge.labels?.[0].width ?? 0) + 32),
+    100,
+  )
   const points = new Map(
     ids.map((id) => {
       const branch = branches.get(id)
+      const index = mainColumns.get(branch ?? id) ?? 0
       return [
         id,
-        {
-          x: 16 + (mainColumns.get(branch ?? id) ?? 0) * (nodeWidth + 116),
-          y: branch ? 207 : 65,
-        },
+        vertical
+          ? { x: branch ? nodeWidth + gap : 0, y: index * (nodeHeight + 76) }
+          : { x: index * (nodeWidth + gap), y: branch ? nodeHeight + 118 : 0 },
       ]
     }),
   )
@@ -70,24 +77,55 @@ function simpleRouteLayout(
       let endPoint: ElkPoint
       let bendPoints: ElkPoint[] = []
       if (source === target) {
-        startPoint = { x: from.x + 62, y: from.y }
-        endPoint = { x: from.x + 114, y: from.y }
-        const loopY = from.y - 34
-        bendPoints = [
-          { x: startPoint.x, y: loopY },
-          { x: endPoint.x, y: loopY },
-        ]
-      } else if (from.y === to.y) {
-        startPoint = { x: from.x + nodeWidth, y: from.y + nodeHeight / 2 }
-        endPoint = { x: to.x, y: to.y + nodeHeight / 2 }
+        // Keep a branch's self-loop on its outer face, away from the return lane.
+        const side = branches.has(source) ? 1 : -1
+        if (vertical) {
+          const x = from.x + (side > 0 ? nodeWidth : 0)
+          const loopX = x + side * Math.max(44, gap / 2)
+          startPoint = { x, y: from.y + 14 }
+          endPoint = { x, y: from.y + nodeHeight - 14 }
+          bendPoints = [
+            { x: loopX, y: startPoint.y },
+            { x: loopX, y: endPoint.y },
+          ]
+        } else {
+          const y = from.y + (side > 0 ? nodeHeight : 0)
+          startPoint = { x: from.x + 42, y }
+          endPoint = { x: from.x + nodeWidth - 42, y }
+          bendPoints = [
+            { x: startPoint.x, y: y + side * 52 },
+            { x: endPoint.x, y: y + side * 52 },
+          ]
+        }
       } else {
-        const goingDown = from.y < to.y
-        const x = from.x + (goingDown ? 49 : 127)
-        startPoint = { x, y: from.y + (goingDown ? nodeHeight : 0) }
-        endPoint = { x, y: to.y + (goingDown ? 0 : nodeHeight) }
+        const paired = pairedEdges.has(`${target}:${source}`)
+        if (from.y === to.y) {
+          const right = from.x < to.x
+          const y =
+            from.y + (paired ? (right ? 15 : nodeHeight - 15) : nodeHeight / 2)
+          startPoint = { x: from.x + (right ? nodeWidth : 0), y }
+          endPoint = { x: to.x + (right ? 0 : nodeWidth), y }
+        } else {
+          const down = from.y < to.y
+          const x =
+            from.x + (paired ? (down ? 36 : nodeWidth - 36) : nodeWidth / 2)
+          startPoint = { x, y: from.y + (down ? nodeHeight : 0) }
+          endPoint = { x, y: to.y + (down ? 0 : nodeHeight) }
+        }
       }
+      const label = edge.labels?.[0]
+      const middle = source === target ? bendPoints : [startPoint, endPoint]
       return {
         ...edge,
+        labels: label
+          ? [
+              {
+                ...label,
+                x: (middle[0].x + middle[1].x - (label.width ?? 0)) / 2,
+                y: (middle[0].y + middle[1].y - (label.height ?? 0)) / 2,
+              },
+            ]
+          : [],
         sections: [{ id: edge.id, startPoint, endPoint, bendPoints }],
       }
     }),
@@ -121,6 +159,26 @@ export function graphLayoutOptions(
   const edges = (analysis?.graph.edges ?? [])
     .map((edge) => ({
       id: edgeId(edge),
+      // Reserve both metrics in the same layout. Changing units must not move nodes.
+      labels: [
+        {
+          text: edgeId(edge),
+          width: Math.max(
+            edge.variant_ids?.length ? 134 : 68,
+            Math.max(
+              number(edge.occurrence_count).length,
+              duration(edge.median_interval_seconds).length,
+            ) *
+              8 +
+              14,
+          ),
+          height: edge.variant_ids?.length ? 58 : 40,
+          layoutOptions: {
+            "elk.edgeLabels.inline": "true",
+            "elk.edgeLabels.placement": "CENTER",
+          },
+        },
+      ],
       sources: [edge.source],
       targets: [edge.target],
     }))
@@ -131,7 +189,7 @@ export function graphLayoutOptions(
       "graph-layout",
       direction,
       nodes,
-      edges.map(({ id }) => id),
+      edges.map(({ id, labels: [size] }) => [id, size.width, size.height]),
       main,
     ],
     enabled: !!analysis,
@@ -139,10 +197,8 @@ export function graphLayoutOptions(
     retry: false,
     queryFn: async (): Promise<ElkNode> => {
       if (!nodes.length) return { id: "process", children: [], edges: [] }
-      if (direction === "horizontal") {
-        const aligned = simpleRouteLayout(nodes, edges, main)
-        if (aligned) return aligned
-      }
+      const aligned = simpleRouteLayout(nodes, edges, main, direction)
+      if (aligned) return aligned
       elk ??= new ELK({ workerFactory: () => new ElkWorker() })
       return elk.layout<ElkNode>({
         id: "process",
@@ -151,8 +207,11 @@ export function graphLayoutOptions(
           "elk.direction": direction === "vertical" ? "DOWN" : "RIGHT",
           "elk.edgeRouting": "ORTHOGONAL",
           "elk.spacing.nodeNode": "86",
-          "elk.layered.spacing.nodeNodeBetweenLayers": "130",
-          "elk.layered.spacing.edgeNodeBetweenLayers": "24",
+          "elk.spacing.edgeNode": "32",
+          "elk.spacing.edgeEdge": "26",
+          "elk.layered.spacing.nodeNodeBetweenLayers": "22",
+          "elk.layered.spacing.edgeNodeBetweenLayers": "22",
+          "elk.layered.spacing.edgeEdgeBetweenLayers": "22",
           "elk.layered.feedbackEdges": "true",
         },
         children: nodes.map((id) => ({

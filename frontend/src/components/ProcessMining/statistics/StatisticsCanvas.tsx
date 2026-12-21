@@ -4,21 +4,40 @@ import {
   NodeResizer,
   type OnNodesChange,
   ReactFlow,
+  ReactFlowProvider,
   useNodesState,
+  useReactFlow,
   type Viewport,
 } from "@xyflow/react"
-import { createContext, useContext, useEffect, useState } from "react"
-import { FiList, FiSettings } from "react-icons/fi"
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
+import {
+  FiGrid,
+  FiLayers,
+  FiLayout,
+  FiList,
+  FiRotateCcw,
+  FiSettings,
+} from "react-icons/fi"
 import type { ExploreField, Layout } from "@/client"
 import { useColorMode } from "@/components/ui/color-mode"
 import { CanvasControls } from "../CanvasControls"
 import { CanvasGrid } from "../CanvasGrid"
 import { widgetSubtitle, widgetTitle } from "./catalog"
+import { isMetric } from "./layout"
 import { StatisticsChart } from "./StatisticsChart"
 import type { Widget, WidgetResult } from "./state"
+import { WidgetIcon, widgetKind } from "./WidgetIcon"
 
 const MIN_WIDTH = 240
-const MIN_HEIGHT = 170
+const MIN_HEIGHT = 184
 type CardNode = Node<{ widget: Widget }, "statistic">
 export type LayoutChange = { id: string; layout: Partial<Layout> }
 
@@ -37,33 +56,56 @@ type CanvasOptions = {
 const CanvasContext = createContext<CanvasOptions | null>(null)
 
 function StatisticNode({ data: { widget }, selected }: NodeProps<CardNode>) {
+  return <StatisticCard widget={widget} selected={selected} />
+}
+
+function StatisticCard({
+  widget,
+  selected,
+}: {
+  widget: Widget
+  selected?: boolean
+}) {
   const options = useContext(CanvasContext)
   if (!options) return null
   const result = options.results?.[widget.id]
   const stale = options.staleIds.has(widget.id)
+  const kind = widgetKind(widget)
   const title = widgetTitle(widget)
   const subtitle = widgetSubtitle(widget, options.timezone)
   return (
-    <article className="pm-stat-card" aria-label={title}>
-      <NodeResizer
-        minWidth={MIN_WIDTH}
-        minHeight={MIN_HEIGHT}
-        isVisible={selected && !options.disabled}
-        handleClassName="pm-stat-resize-handle"
-        onResizeEnd={(_, layout) =>
-          options.updateLayouts([{ id: widget.id, layout }])
-        }
-      />
+    <article
+      className="pm-stat-card"
+      aria-label={title}
+      data-kind={kind}
+      data-stale={stale}
+      data-metric={isMetric(widget)}
+    >
+      {selected !== undefined && (
+        <NodeResizer
+          minWidth={MIN_WIDTH}
+          minHeight={isMetric(widget) ? 120 : MIN_HEIGHT}
+          isVisible={selected && !options.disabled}
+          handleClassName="pm-stat-resize-handle"
+          onResizeEnd={(_, layout) =>
+            options.updateLayouts([{ id: widget.id, layout }])
+          }
+        />
+      )}
       <header className="pm-stat-card-header">
         <div className="pm-stat-drag">
-          <h3 title={title}>{title}</h3>
-          {subtitle && <span title={subtitle}>{subtitle}</span>}
+          <WidgetIcon kind={kind} />
+          <div className="pm-stat-label">
+            <h3 title={title}>{title}</h3>
+            {subtitle && <span title={subtitle}>{subtitle}</span>}
+          </div>
         </div>
 
         {result?.type === "explore" && (
           <button
             type="button"
             className="pm-icon nodrag"
+            title="Показать данные"
             aria-label={`Данные: ${title}`}
             disabled={stale}
             onClick={() => options.details(widget.id)}
@@ -74,6 +116,7 @@ function StatisticNode({ data: { widget }, selected }: NodeProps<CardNode>) {
         <button
           type="button"
           className="pm-icon nodrag"
+          title="Настроить карточку"
           aria-label={`Настроить: ${title}`}
           onClick={() => options.edit(widget.id)}
           disabled={options.disabled}
@@ -81,7 +124,7 @@ function StatisticNode({ data: { widget }, selected }: NodeProps<CardNode>) {
           <FiSettings />
         </button>
       </header>
-      <div className="pm-stat-card-body nodrag">
+      <div className="pm-stat-card-body nodrag nopan">
         {result ? (
           <StatisticsChart
             widget={widget}
@@ -116,12 +159,37 @@ function toNode(widget: Widget, selected = false): CardNode {
   }
 }
 
+function BoardZoom({ canFit }: { canFit: boolean }) {
+  const { fitView } = useReactFlow()
+  return (
+    <CanvasControls
+      canFit={canFit}
+      onFit={() =>
+        fitView({
+          padding: 0.045,
+          maxZoom: 1,
+          minZoom: 0.01,
+          duration: matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? 0
+            : 215,
+        })
+      }
+    />
+  )
+}
+
 export function StatisticsCanvas({
   widgets,
+  status,
+  arrange,
+  canUndo,
   viewport,
   updateViewport,
   ...options
 }: CanvasOptions & {
+  status: ReactNode
+  arrange: () => void
+  canUndo: boolean
   widgets: Widget[]
   viewport: Viewport
   updateViewport: (viewport: Viewport) => void
@@ -130,8 +198,36 @@ export function StatisticsCanvas({
   const [nodes, setNodes, applyChanges] = useNodesState<CardNode>(
     widgets.map((widget) => toNode(widget)),
   )
-  const [camera, setCamera] = useState(viewport)
+  const [compact, setCompact] = useState(
+    () => matchMedia("(max-width: 700px)").matches,
+  )
+  const [editLayout, setEditLayout] = useState(false)
+  const listMode = compact && !editLayout && widgets.length > 0
+  const list = useRef<HTMLDivElement>(null)
+  const previousCount = useRef(widgets.length)
   useEffect(() => {
+    const media = matchMedia("(max-width: 700px)")
+    const update = () => {
+      setCompact(media.matches)
+      setEditLayout(false)
+    }
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [])
+  useEffect(() => {
+    if (previousCount.current && widgets.length > previousCount.current)
+      list.current?.lastElementChild?.scrollIntoView({ block: "nearest" })
+    previousCount.current = widgets.length
+  }, [widgets.length])
+  const [arranging, setArranging] = useState(0)
+  useEffect(() => {
+    if (!arranging) return
+    const timer = window.setTimeout(() => setArranging(0), 250)
+    return () => clearTimeout(timer)
+  }, [arranging])
+  const [camera, setCamera] = useState(viewport)
+  const listPreview = useRef<Viewport | null>(null)
+  useLayoutEffect(() => {
     setNodes((previous) => {
       const byId = new Map(previous.map((node) => [node.id, node]))
       return widgets.map((widget) =>
@@ -139,7 +235,38 @@ export function StatisticsCanvas({
       )
     })
   }, [setNodes, widgets])
-  useEffect(() => setCamera(viewport), [viewport])
+  useLayoutEffect(() => {
+    if (!compact || !editLayout) setCamera(viewport)
+  }, [viewport, compact, editLayout])
+
+  function switchLayout() {
+    // Opening the canvas on a phone is a local view change, not a board edit.
+    const element = list.current
+    if (element && widgets.length) {
+      const boxes = widgets.map(({ layout }) => layout)
+      const left = Math.min(...boxes.map((r) => r.x))
+      const top = Math.min(...boxes.map((r) => r.y))
+      const width = Math.max(...boxes.map((r) => r.x + r.width)) - left
+      const height = Math.max(...boxes.map((r) => r.y + r.height)) - top
+      const zoom = Math.max(
+        0.01,
+        Math.min(
+          1,
+          (element.clientWidth - 24) / width,
+          (element.clientHeight - 60) / height,
+        ),
+      )
+      listPreview.current = {
+        x: (element.clientWidth - width * zoom) / 2 - left * zoom,
+        y: (element.clientHeight - height * zoom - 24) / 2 - top * zoom,
+        zoom,
+      }
+      setCamera(listPreview.current)
+    } else {
+      setCamera(viewport)
+    }
+    setEditLayout(!editLayout)
+  }
 
   const onNodesChange: OnNodesChange<CardNode> = (changes) => {
     applyChanges(changes)
@@ -152,29 +279,108 @@ export function StatisticsCanvas({
   }
   return (
     <CanvasContext.Provider value={options}>
-      <ReactFlow<CardNode>
-        colorMode={colorMode}
-        nodes={nodes}
-        nodeTypes={nodeTypes}
-        onNodesChange={onNodesChange}
-        viewport={camera}
-        onViewportChange={setCamera}
-        onMoveEnd={(_, next) => updateViewport(next)}
-        nodesDraggable={!options.disabled}
-        nodesConnectable={false}
-        deleteKeyCode={null}
-        minZoom={0.05}
-        maxZoom={2.5}
-        zoomOnScroll={false}
-        preventScrolling={false}
-        zoomOnDoubleClick={false}
-      >
-        <CanvasGrid />
-        <CanvasControls
-          canFit={widgets.length > 0 && !options.disabled}
-          onCommitViewport={updateViewport}
-        />
-      </ReactFlow>
+      <ReactFlowProvider>
+        {listMode ? (
+          <div className="pm-stat-list" ref={list}>
+            {widgets.map((widget) => (
+              <StatisticCard key={widget.id} widget={widget} />
+            ))}
+          </div>
+        ) : (
+          <ReactFlow<CardNode>
+            className={arranging ? "pm-stat-arranging" : undefined}
+            onPointerDownCapture={() => setArranging(0)}
+            colorMode={colorMode}
+            nodes={nodes}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            viewport={camera}
+            onViewportChange={setCamera}
+            onMoveEnd={(_, next) => {
+              // React Flow also reports the initial transform when remounting.
+              const local = listPreview.current
+              if (
+                local &&
+                local.x === next.x &&
+                local.y === next.y &&
+                local.zoom === next.zoom
+              )
+                return
+              listPreview.current = null
+              updateViewport(next)
+            }}
+            nodesDraggable={!options.disabled}
+            nodesConnectable={false}
+            deleteKeyCode={null}
+            minZoom={0.01}
+            maxZoom={2.5}
+            zoomOnScroll={false}
+            preventScrolling={false}
+            zoomOnDoubleClick={false}
+          >
+            <CanvasGrid dots />
+          </ReactFlow>
+        )}
+        <div className="pm-stat-footer">
+          {widgets.length > 0 && (!compact || listMode) && (
+            <span className="pm-stat-total">
+              Карточек <b>{widgets.length}</b>
+            </span>
+          )}
+          {status}
+          {!compact && widgets.length > 1 && (
+            <button
+              type="button"
+              className="pm-btn pm-stat-arrange"
+              disabled={options.disabled}
+              title={
+                canUndo
+                  ? "Вернуть размеры и расположение карточек"
+                  : "Расположить показатели и графики по сетке под размер экрана"
+              }
+              onClick={(event) => {
+                setArranging(event.detail > 0 ? event.timeStamp : 0)
+                arrange()
+              }}
+            >
+              {canUndo ? (
+                <>
+                  <FiRotateCcw /> Отменить выравнивание
+                </>
+              ) : (
+                <>
+                  <FiLayout /> Выровнять
+                </>
+              )}
+            </button>
+          )}
+          {compact && widgets.length > 0 && (
+            <button
+              type="button"
+              className="pm-btn pm-stat-toggle"
+              onClick={switchLayout}
+              title={
+                listMode
+                  ? "Редактировать раскладку на холсте"
+                  : "Показать карточки списком"
+              }
+            >
+              {listMode ? (
+                <>
+                  <FiGrid /> Холст
+                </>
+              ) : (
+                <>
+                  <FiLayers /> Список
+                </>
+              )}
+            </button>
+          )}
+          {!listMode && (
+            <BoardZoom canFit={widgets.length > 0 && !options.disabled} />
+          )}
+        </div>
+      </ReactFlowProvider>
     </CanvasContext.Provider>
   )
 }

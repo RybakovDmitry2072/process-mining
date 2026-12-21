@@ -127,7 +127,7 @@ export function ExploreGroupingSettings({
 
   return (
     <fieldset className="pm-explore-conditions">
-      <legend>Настройки графика</legend>
+      <legend>Группировка и интервалы</legend>
       {modes.length > 1 && (
         <ChoiceField
           title="Группировка"

@@ -12,11 +12,17 @@ import {
   ReactFlowProvider,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
-import type { ElkEdgeSection, ElkNode } from "elkjs/lib/elk-api.js"
+import type { ElkNode } from "elkjs/lib/elk-api.js"
 import { type CSSProperties, useMemo, useState } from "react"
+import { FiAlertTriangle } from "react-icons/fi"
 import type { TransitionSlaResult } from "@/client"
 import { useColorMode } from "@/components/ui/color-mode"
-import { CanvasControls } from "./CanvasControls"
+import { ActivityIcon, roleNames } from "./ActivityIcon"
+import { MapCamera } from "./MapCamera"
+import { edgeGeometry, mapStages } from "./mapGeometry"
+import { type OperationRole, operationRoles } from "./operationRoles"
+import { useMapPresence } from "./useMapPresence"
+import "./processMap.css"
 import { CanvasGrid } from "./CanvasGrid"
 import { type LayoutDirection, nodeHeight, nodeWidth } from "./graphLayout"
 import { MapDetailSlider } from "./MapDetailSlider"
@@ -38,14 +44,16 @@ const edgePalettes = {
   light: {
     routes: ["#4c55a9", "#16796e", "#a26527", "#9d4777", "#526d32"],
     shared: "#6b4c91",
-    normal: "#7988aa",
-    selected: "#404bb1",
+    normal: "#2657e8",
+    feedback: "#e79a42",
+    selected: "#2657e8",
     breach: "#a4480e",
   },
   dark: {
     routes: ["#a4afff", "#6bd4c4", "#f0b879", "#eea2cc", "#b4d38b"],
     shared: "#c5a5ef",
-    normal: "#a1b0cc",
+    normal: "#9abaff",
+    feedback: "#f6b363",
     selected: "#b3baff",
     breach: "#ffb87c",
   },
@@ -100,51 +108,18 @@ function membership(
   }
 }
 
-function edgeGeometry(section: ElkEdgeSection) {
-  const points = [
-    section.startPoint,
-    ...(section.bendPoints ?? []),
-    section.endPoint,
-  ]
-  const segments = points.slice(1).map((point, index) => ({
-    from: points[index],
-    to: point,
-    length: Math.hypot(point.x - points[index].x, point.y - points[index].y),
-  }))
-  const longest = segments.reduce((best, segment) =>
-    segment.length > best.length ? segment : best,
-  )
-  return {
-    path: points
-      .map((point, index) => {
-        if (index === 0) return `M ${point.x},${point.y}`
-        if (index === points.length - 1) return `L ${point.x},${point.y}`
-        const before = segments[index - 1]
-        const after = segments[index]
-        const radius = Math.min(9, before.length / 2, after.length / 2)
-        if (!radius) return `L ${point.x},${point.y}`
-        const start = {
-          x: point.x + ((before.from.x - point.x) * radius) / before.length,
-          y: point.y + ((before.from.y - point.y) * radius) / before.length,
-        }
-        const end = {
-          x: point.x + ((after.to.x - point.x) * radius) / after.length,
-          y: point.y + ((after.to.y - point.y) * radius) / after.length,
-        }
-        return `L ${start.x},${start.y} Q ${point.x},${point.y} ${end.x},${end.y}`
-      })
-      .join(" "),
-    x: (longest.from.x + longest.to.x) / 2,
-    y: (longest.from.y + longest.to.y) / 2,
-  }
-}
-
 type MapNode = Node<
   {
     label: string
     direction: LayoutDirection
     count: number
     active: boolean
+    highlighted: boolean
+    role: OperationRole
+    hasBreach: boolean
+    delay: number
+    pinned: boolean
+    toggle: () => void
     membership: ReturnType<typeof membership>
   },
   "process"
@@ -154,80 +129,143 @@ type MapEdge = Edge<
     geometry: ReturnType<typeof edgeGeometry>
     item: GraphEdge
     pulse?: number
+    delay: number
+    feedback: boolean
+    highlighted: boolean
+    lines: string[]
+    breaches: number
   },
   "transition"
 >
 
 function ActivityNode({ data }: NodeProps<MapNode>) {
+  const { membership: member, label, direction, role } = data
+  const description = data.hasBreach
+    ? `${roleNames[role]} · Нарушение SLA на входящем переходе`
+    : roleNames[role]
   return (
     <div
       className="pm-activity"
-      title={data.label}
-      data-active={data.active}
-      data-dimmed={data.membership.dimmed}
-      style={
-        data.membership.text
-          ? ({ "--pm-node-accent": data.membership.color } as CSSProperties)
-          : undefined
-      }
+      data-dimmed={member.dimmed && !data.active}
+      style={{ "--delay": `${data.delay}ms` } as CSSProperties}
     >
       <Handle
         type="target"
-        position={data.direction === "vertical" ? Position.Top : Position.Left}
+        position={direction === "vertical" ? Position.Top : Position.Left}
         isConnectable={false}
       />
-      <strong>{data.label}</strong>
-      <span className="pm-badge pm-soft">{number(data.count)}</span>
-      {data.membership.text && (
-        <small style={{ color: data.membership.color }}>
-          {data.membership.text}
-        </small>
-      )}
+      <button
+        type="button"
+        className="pm-map-card nodrag nopan"
+        data-role={role}
+        data-active={data.active || data.highlighted}
+        title={`${label} · ${description}`}
+        aria-description={description}
+        aria-pressed={data.pinned}
+        onClick={data.toggle}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && data.pinned) data.toggle()
+        }}
+        style={
+          member.text
+            ? ({ "--tone": member.color } as CSSProperties)
+            : undefined
+        }
+      >
+        <ActivityIcon role={role} />
+        <span className="pm-operation">
+          <strong>{label}</strong>
+          <span key={data.count}>
+            {number(data.count)}
+            {data.hasBreach && (
+              <FiAlertTriangle className="pm-sla-alert" aria-hidden="true" />
+            )}
+          </span>
+          {member.text && <small>{member.text}</small>}
+        </span>
+      </button>
       <Handle
         type="source"
-        position={
-          data.direction === "vertical" ? Position.Bottom : Position.Right
-        }
+        position={direction === "vertical" ? Position.Bottom : Position.Right}
         isConnectable={false}
       />
     </div>
   )
 }
 
-function TransitionEdge({
-  id,
-  data,
-  label,
-  style,
-  markerEnd,
-  labelStyle,
-  labelBgStyle,
-}: EdgeProps<MapEdge>) {
+function TransitionEdge({ id, data, style, markerEnd }: EdgeProps<MapEdge>) {
   if (!data) return null
+  const { geometry, feedback, lines, highlighted, pulse, breaches } = data
+  const width = Math.max(
+    ...lines.map((line) =>
+      Array.from(line).reduce(
+        (w, char) => w + (/\s|·/.test(char) ? 4 : char === "№" ? 12 : 8.6),
+        16,
+      ),
+    ),
+  )
+  const height = 26 + 16 * (lines.length - 1)
   return (
-    <g className="pm-process-edge">
+    <g
+      className="pm-process-edge"
+      data-feedback={feedback}
+      data-highlighted={highlighted}
+      data-dimmed={style?.opacity !== 1}
+      style={
+        {
+          "--delay": `${data.delay}ms`,
+          "--edge-color": style?.stroke,
+        } as CSSProperties
+      }
+    >
+      <path d={geometry.path} className="pm-edge-halo" />
       <BaseEdge
         id={id}
-        path={data.geometry.path}
-        labelX={data.geometry.x}
-        labelY={data.geometry.y}
-        label={label}
+        path={geometry.path}
         markerEnd={markerEnd}
         style={style}
-        labelStyle={labelStyle}
-        labelBgStyle={labelBgStyle}
-        labelBgPadding={[7, 5]}
-        labelBgBorderRadius={5}
-        interactionWidth={18}
+        pathLength={feedback ? undefined : 1}
+        interactionWidth={30}
       />
-      {data.pulse !== undefined && (
-        <path
-          key={data.pulse}
-          className="pm-edge-pulse"
-          d={data.geometry.path}
-          pathLength={100}
-        />
-      )}
+      <path
+        key={pulse ?? String(highlighted)}
+        className={
+          pulse === undefined ? "pm-edge-flow" : "pm-edge-flow pm-edge-pulse"
+        }
+        d={geometry.path}
+        pathLength={100}
+        data-replay={pulse !== undefined || highlighted}
+        data-selected={pulse !== undefined}
+      />
+      <g
+        className="react-flow__edge-textwrapper"
+        style={{
+          transform: `translate(${geometry.x}px, ${geometry.y}px)`,
+        }}
+      >
+        <g className="pm-transition-value">
+          <rect
+            className="react-flow__edge-textbg"
+            x={-width / 2}
+            y={-height / 2}
+            width={width}
+            height={height}
+            rx={7}
+          />
+          {lines.map((line, i) => (
+            <text
+              key={line}
+              className="react-flow__edge-text"
+              data-breach={!!breaches && i === lines.length - 1}
+              x={0}
+              y={5 + (i - (lines.length - 1) / 2) * 16}
+              textAnchor="middle"
+            >
+              {line}
+            </text>
+          ))}
+        </g>
+      </g>
     </g>
   )
 }
@@ -240,6 +278,7 @@ function defaultDetail(count: number, limit: number) {
 }
 
 interface Props {
+  fullGraph?: Analysis["graph"]
   graph: Analysis["graph"]
   layout: ElkNode
   direction: LayoutDirection
@@ -256,6 +295,7 @@ interface Props {
 
 export function ProcessMap({
   graph,
+  fullGraph = graph,
   layout,
   direction,
   pulse,
@@ -366,6 +406,21 @@ export function ProcessMap({
     transitionDetail,
   ])
 
+  const roles = useMemo(() => operationRoles(fullGraph), [fullGraph])
+  const breachedTargets = useMemo(
+    () =>
+      new Set(
+        slaResults
+          ?.filter((rule) => rule.breach_count > 0)
+          .map((rule) => rule.to_activity),
+      ),
+    [slaResults],
+  )
+  const [pinned, setPinned] = useState<string>()
+  const stages = useMemo(
+    () => mapStages(graph, layout, direction, roles, route?.nodes),
+    [graph, layout, direction, roles, route],
+  )
   const nodes = useMemo<MapNode[]>(() => {
     const positions = new Map(
       layout.children?.map((node) => [
@@ -373,6 +428,23 @@ export function ProcessMap({
         { x: node.x ?? 0, y: node.y ?? 0 },
       ]),
     )
+    // ELK fixes the box size. Keep handles available synchronously so React Flow
+    // doesn't unmount edges between a data update and the next measurement.
+    const vertical = direction === "vertical"
+    const handles: MapNode["handles"] = [
+      {
+        type: "target",
+        position: vertical ? Position.Top : Position.Left,
+        x: vertical ? nodeWidth / 2 : 0,
+        y: vertical ? 0 : nodeHeight / 2,
+      },
+      {
+        type: "source",
+        position: vertical ? Position.Bottom : Position.Right,
+        x: vertical ? nodeWidth / 2 : nodeWidth,
+        y: vertical ? nodeHeight : nodeHeight / 2,
+      },
+    ]
     return visibleGraph.nodes.flatMap((node) => {
       const position = positions.get(node.id)
       return position
@@ -381,10 +453,24 @@ export function ProcessMap({
               id: node.id,
               position,
               type: "process",
+              handles,
               width: nodeWidth,
               height: nodeHeight,
               data: {
                 label: node.label,
+                delay: stages.delay(node.id),
+                role: roles.get(node.id) ?? "main",
+                hasBreach: breachedTargets.has(node.label),
+                pinned: pinned === node.id,
+                toggle: () =>
+                  setPinned((current) =>
+                    current === node.id ? undefined : node.id,
+                  ),
+                highlighted:
+                  !!(focusedRoute && route?.nodes.has(node.id)) ||
+                  (focused === sharedFocus
+                    ? sharedNodes.has(node.id)
+                    : !!focused && matchesFocus(node.variant_ids, focused)),
                 direction,
                 count: node.event_count,
                 membership:
@@ -417,6 +503,8 @@ export function ProcessMap({
     layout,
     direction,
     visibleGraph.nodes,
+    roles,
+    breachedTargets,
     comparison,
     focused,
     selectedEdge,
@@ -424,6 +512,8 @@ export function ProcessMap({
     focusedRoute,
     sharedNodes,
     palette,
+    stages,
+    pinned,
   ])
 
   const edges = useMemo<MapEdge[]>(() => {
@@ -434,12 +524,11 @@ export function ProcessMap({
         rule.breach_count,
       ]),
     )
-    const sections = new Map(
-      layout.edges?.map((edge) => [edge.id, edge.sections?.[0]]),
-    )
+    const sections = new Map(layout.edges?.map((edge) => [edge.id, edge]))
     return visibleGraph.edges.flatMap((edge) => {
       const id = edgeId(edge)
-      const section = sections.get(id)
+      const placed = sections.get(id)
+      const section = placed?.sections?.[0]
       if (!section) return []
       const member =
         focusedRoute && route
@@ -454,15 +543,24 @@ export function ProcessMap({
         breachCount.get(
           JSON.stringify([labels.get(edge.source), labels.get(edge.target)]),
         ) ?? 0
+      const feedback = stages.returns.has(id)
+      const highlighted =
+        selected ||
+        pinned === edge.source ||
+        pinned === edge.target ||
+        (!!focusedRoute && !!route?.edges.has(id)) ||
+        (focused !== undefined && !member.dimmed)
       const color =
         breaches && !comparison.length
           ? palette.breach
           : selected && !member.text
             ? palette.selected
-            : member.color
+            : feedback && !comparison.length
+              ? palette.feedback
+              : member.color
       const width = Math.min(
         2.6,
-        1.5 + Math.log10(Math.max(edge.occurrence_count, 1)) * 0.55,
+        1.8 + Math.log10(Math.max(edge.occurrence_count, 1)) * 0.22,
       )
       const metric =
         mode === "frequency"
@@ -476,7 +574,16 @@ export function ProcessMap({
           target: edge.target,
           ariaLabel: `Переход ${labels.get(edge.source)} → ${labels.get(edge.target)}`,
           data: {
-            geometry: edgeGeometry(section),
+            geometry: edgeGeometry(section, placed?.labels?.[0]),
+            feedback,
+            highlighted,
+            breaches,
+            delay: stages.delay(edge.source),
+            lines: [
+              metric,
+              member.text,
+              breaches ? `SLA: ${number(breaches)}` : "",
+            ].filter(Boolean),
             item: edge,
             pulse: selected ? pulse : undefined,
           },
@@ -490,36 +597,19 @@ export function ProcessMap({
               }
             },
           },
-          label: [
-            metric,
-            member.text,
-            breaches ? `SLA: ${number(breaches)}` : "",
-          ]
-            .filter(Boolean)
-            .join("  |  "),
           style: {
             stroke: color,
-            "--pm-edge-width": selected ? 3 : width,
+            "--pm-edge-width": highlighted ? 3.2 : width,
             opacity: member.dimmed && !selected ? 0.3 : 1,
           } as CSSProperties,
           markerEnd: {
             type: MarkerType.ArrowClosed,
             color,
-            width: 15,
-            height: 15,
+            width: 27,
+            height: 25,
+            markerUnits: "userSpaceOnUse",
           },
-          labelStyle: {
-            fill: color,
-            opacity: member.dimmed && !selected ? 0.42 : 1,
-            fontWeight: 600,
-            fontSize: 12,
-            pointerEvents: "none",
-          },
-          labelBgStyle: {
-            fill: "var(--pm-surface)",
-            stroke: selected ? color : "var(--pm-line)",
-          },
-          zIndex: selected ? 3 : member.dimmed ? 0 : 1,
+          zIndex: selected ? 3 : highlighted ? 2 : member.dimmed ? 0 : 1,
         },
       ]
     })
@@ -537,10 +627,15 @@ export function ProcessMap({
     slaResults,
     focusedRoute,
     palette,
+    stages,
+    pinned,
   ])
 
+  const renderedNodes = useMapPresence(nodes)
+  const renderedEdges = useMapPresence(edges)
+  const pinnedNode = nodes.find((node) => node.id === pinned)
   return (
-    <ReactFlowProvider key={direction}>
+    <ReactFlowProvider>
       <div className="pm-map-options">
         <details className="pm-map-detail-level">
           <summary>
@@ -586,37 +681,54 @@ export function ProcessMap({
       </div>
       <ReactFlow<MapNode, MapEdge>
         colorMode={colorMode}
-        nodes={nodes}
-        edges={edges}
+        nodes={renderedNodes}
+        edges={renderedEdges}
+        onPaneClick={() => setPinned(undefined)}
         elementsSelectable={false}
         deleteKeyCode={null}
         zoomOnScroll={false}
         preventScrolling={false}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        fitView
-        fitViewOptions={{ padding: 0.22, maxZoom: 1 }}
         nodesDraggable={false}
         nodesConnectable={false}
         nodesFocusable={false}
-        minZoom={0.05}
+        minZoom={0.005}
         maxZoom={2.5}
         zoomOnDoubleClick={false}
         onEdgeClick={(_, edge) => {
           if (edge.data) showEdge(edge.data.item)
         }}
       >
-        <CanvasGrid />
-        {(nodes.length > 14 || edges.length > 24) && (
+        <CanvasGrid dots />
+        {pinnedNode && (
+          <output className="pm-pinned-operation">
+            {pinnedNode.data.label} · {number(pinnedNode.data.count)}
+          </output>
+        )}
+      </ReactFlow>
+      <div className="pm-map-tools">
+        {(nodes.length > 7 || edges.length > 12) && (
           <MiniMap
             className="pm-map-minimap"
+            style={{ width: 150, height: 58 }}
             ariaLabel="Мини-карта процесса"
+            nodeBorderRadius={12}
+            nodeColor={(node) =>
+              node.data.active || node.data.highlighted
+                ? palette.selected
+                : "var(--pm-muted)"
+            }
+            maskColor="color-mix(in srgb, var(--pm-soft) 65%, transparent)"
             pannable
             zoomable
           />
         )}
-        <CanvasControls
-          canFit={nodes.length > 0}
+        <MapCamera
+          direction={direction}
+          layout={layout}
+          nodes={nodes}
+          edges={edges}
           cameraTarget={cameraTarget}
           selectedIds={
             selectedEdge
@@ -624,7 +736,7 @@ export function ProcessMap({
               : undefined
           }
         />
-      </ReactFlow>
+      </div>
     </ReactFlowProvider>
   )
 }

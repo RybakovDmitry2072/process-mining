@@ -195,7 +195,9 @@ test.describe("Change password successfully", () => {
     await page.goto("/settings")
     await page.getByRole("tab", { name: "Пароль" }).click()
     await page.getByPlaceholder("Текущий пароль").fill(password)
-    await page.getByPlaceholder("Новый пароль").fill(NewPassword)
+    await page
+      .getByPlaceholder("Новый пароль", { exact: true })
+      .fill(NewPassword)
     await page.getByPlaceholder("Повторите новый пароль").fill(NewPassword)
     await page.getByRole("button", { name: "Сохранить" }).click()
     await expect(page.getByText("Пароль обновлён.")).toBeVisible()
@@ -223,10 +225,12 @@ test.describe("Change password with invalid data", () => {
     await page.goto("/settings")
     await page.getByRole("tab", { name: "Пароль" }).click()
     await page.getByPlaceholder("Текущий пароль").fill(password)
-    await page.getByPlaceholder("Новый пароль").fill(weakPassword)
+    await page
+      .getByPlaceholder("Новый пароль", { exact: true })
+      .fill(weakPassword)
     await page.getByPlaceholder("Повторите новый пароль").fill(weakPassword)
     await expect(
-      page.getByText("Password must be at least 8 characters"),
+      page.getByText("Пароль должен содержать не менее 8 символов"),
     ).toBeVisible()
   })
 
@@ -246,10 +250,12 @@ test.describe("Change password with invalid data", () => {
     await page.goto("/settings")
     await page.getByRole("tab", { name: "Пароль" }).click()
     await page.getByPlaceholder("Текущий пароль").fill(password)
-    await page.getByPlaceholder("Новый пароль").fill(newPassword)
+    await page
+      .getByPlaceholder("Новый пароль", { exact: true })
+      .fill(newPassword)
     await page.getByPlaceholder("Повторите новый пароль").fill(confirmPassword)
     await page.getByLabel("Пароль", { exact: true }).locator("form").click()
-    await expect(page.getByText("The passwords do not match")).toBeVisible()
+    await expect(page.getByText("Пароли не совпадают")).toBeVisible()
   })
 
   test("Current password and new password are the same", async ({ page }) => {
@@ -264,7 +270,7 @@ test.describe("Change password with invalid data", () => {
     await page.goto("/settings")
     await page.getByRole("tab", { name: "Пароль" }).click()
     await page.getByPlaceholder("Текущий пароль").fill(password)
-    await page.getByPlaceholder("Новый пароль").fill(password)
+    await page.getByPlaceholder("Новый пароль", { exact: true }).fill(password)
     await page.getByPlaceholder("Повторите новый пароль").fill(password)
     await page.getByRole("button", { name: "Сохранить" }).click()
     await expect(

@@ -1,5 +1,5 @@
-import { useMemo } from "react"
-import { FiX } from "react-icons/fi"
+import { useMemo, useState } from "react"
+import { FiChevronDown, FiX } from "react-icons/fi"
 import type { TransitionFilter } from "@/client"
 import {
   type Analysis,
@@ -24,6 +24,7 @@ export function TransitionReview({
   showEdge: (edge: GraphEdge) => void
   openCases: (edge: GraphEdge, transition: TransitionFilter) => void
 }) {
+  const [expanded, setExpanded] = useState(false)
   const review = useMemo(
     () =>
       graph.edges
@@ -41,7 +42,26 @@ export function TransitionReview({
   const target = graph.nodes.find(({ id }) => id === review?.target)?.label
   const hasReview = review && source !== undefined && target !== undefined
   return (
-    <section className="pm-map-review" aria-label="Переход для проверки">
+    <section
+      className="pm-map-review"
+      data-expanded={expanded}
+      aria-label="Переход для проверки"
+    >
+      <button
+        className="pm-review-toggle"
+        type="button"
+        onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
+      >
+        {hasReview ? (
+          <span>
+            {source} → {target} · {duration(review.median_interval_seconds)}
+          </span>
+        ) : (
+          "Переход для проверки"
+        )}{" "}
+        <FiChevronDown />
+      </button>
       <div className="pm-map-review-content">
         {hasReview ? (
           <>

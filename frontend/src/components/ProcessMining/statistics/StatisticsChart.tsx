@@ -1,5 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import type { BoardExploreWidget, ExploreField } from "@/client"
+import {
+  type CSSProperties,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
+import type { BoardExploreWidget, ExploreField, ExploreRow } from "@/client"
 import { duration, number, percent } from "../model"
 import { exploreOperations, metricLabels } from "./catalog"
 import {
@@ -8,13 +14,15 @@ import {
   rowLabel,
   valueLabel,
 } from "./ExploreDetails"
-import { durationAmount, durationUnits } from "./format"
+import { durationUnits, type FixedDurationUnit } from "./format"
+import { MetricValue } from "./MetricValue"
 import type { Widget, WidgetResult } from "./state"
 
 type Point = {
   label: string
   value: number | null
   detail?: string
+  context?: string
   key?: string
   drillable?: boolean
 }
@@ -37,7 +45,87 @@ const compactNumber = new Intl.NumberFormat("ru", {
   notation: "compact",
   maximumFractionDigits: 2,
 })
+const smallNumber = new Intl.NumberFormat("ru", { maximumSignificantDigits: 3 })
+function tickNumber(value: number) {
+  return Math.abs(value) < 0.1
+    ? smallNumber.format(value)
+    : compactNumber.format(value)
+}
 const tickFontSize = 12
+
+// Prefer legible scales while keeping custom count steps and a true zero.
+function scaleTicks(
+  min: number,
+  max: number,
+  intervals: number,
+  whole: boolean,
+  custom?: number | null,
+) {
+  const span = max - min
+  if (!span) return [0]
+  const target = span / intervals
+  const magnitude = 10 ** Math.floor(Math.log10(target))
+  const nearest =
+    [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((n) => n * magnitude >= target) ??
+    10
+  const step = custom
+    ? custom * Math.ceil(target / custom)
+    : whole
+      ? Math.max(1, Math.ceil(nearest * magnitude))
+      : nearest * magnitude
+  const start = Math.floor(min / step)
+  return Array.from(
+    { length: Math.ceil(max / step) - start + 1 },
+    (_, i) => (start + i) * step,
+  )
+}
+
+function observations(count: number, cases: number) {
+  return count === cases
+    ? `${number(cases)} экз.`
+    : `Наблюдений ${number(count)} · Экземпляров ${number(cases)}`
+}
+const binTick = new Intl.NumberFormat("ru", { maximumFractionDigits: 2 })
+
+function pointLabel(row: ExploreRow, unit?: FixedDurationUnit) {
+  const { lower_bound: low, upper_bound: high } = row
+  if (
+    unit &&
+    low != null &&
+    high != null &&
+    high - low >= durationUnits[unit].seconds * 0.01
+  ) {
+    return [low, high]
+      .map((value) => binTick.format(value / durationUnits[unit].seconds))
+      .join("–")
+  }
+  return rowLabel(row, true, unit)
+}
+
+function pointDetail(row: ExploreRow, unit?: FixedDurationUnit) {
+  const { period_start: start, period_end: end } = row
+  if (
+    start &&
+    end &&
+    start.slice(11, 19) === "00:00:00" &&
+    end.slice(11, 19) === "00:00:00"
+  ) {
+    const first = new Date(start.slice(0, 10))
+    const last = new Date(Date.parse(end.slice(0, 10)) - 86400000)
+    if (first.getTime() === last.getTime()) return dateLabel.format(first)
+    if (last > first)
+      return `${dateLabel.format(first)} – ${dateLabel.format(last)}`
+  }
+  return rowLabel(row, false, unit)
+}
+
+function barPath(x: number, base: number, tip: number, width: number) {
+  const radius = Math.min(5, width / 4, Math.abs(tip - base))
+  const shoulder = tip + Math.sign(base - tip) * radius
+  const left = x - width / 2
+  const right = x + width / 2
+  return `M${left} ${base}V${shoulder}Q${left} ${tip} ${left + radius} ${tip}H${right - radius}Q${right} ${tip} ${right} ${shoulder}V${base}Z`
+}
 
 type Axes = { category: string; value: string }
 
@@ -66,9 +154,18 @@ function categoryTicks(
   x: (index: number) => number,
   measure: (label: string) => number,
 ) {
-  const maxWidth = Math.min(140, (right - left) * 0.62)
+  const maxWidth = Math.min(140, Math.max(12, (right - left) * 0.62))
+  const widest = points.reduce(
+    (width, point) => Math.max(width, Math.min(maxWidth, measure(point.label))),
+    0,
+  )
+  const stride = Math.max(
+    1,
+    Math.ceil(((widest + 10) * points.length) / Math.max(1, right - left)),
+  )
   let previousEnd = left - 8
   return points.flatMap((point, index) => {
+    if (index % stride) return []
     let label = point.label
     if (measure(label) > maxWidth) {
       const characters = Array.from(label)
@@ -97,7 +194,7 @@ function TimeChart({
   wholeNumbers = false,
   tickStep,
   format = number,
-  formatTick = compactNumber.format,
+  formatTick = tickNumber,
   choose,
 }: {
   points: Point[]
@@ -110,6 +207,7 @@ function TimeChart({
   choose?: (key: string) => void
 }) {
   const [active, setActive] = useState<number>()
+  const pointerStart = useRef<{ x: number; y: number } | null>(null)
   const plot = useRef<SVGSVGElement>(null)
   const valueAxis = useRef<SVGGElement>(null)
   const measurement = useRef<CanvasRenderingContext2D | null>(null)
@@ -120,7 +218,7 @@ function TimeChart({
     if (!element) return
     const context = document.createElement("canvas").getContext("2d")
     if (context) {
-      context.font = `${tickFontSize}px ${getComputedStyle(element).fontFamily}`
+      context.font = `${getComputedStyle(element).fontWeight} ${tickFontSize}px ${getComputedStyle(element).fontFamily}`
       measurement.current = context
     }
     const observer = new ResizeObserver(([entry]) => {
@@ -133,7 +231,7 @@ function TimeChart({
 
   const width = size.width || 216
   const height = size.height || 64
-  const top = tickFontSize + 4
+  const top = height < 68 ? 8 : tickFontSize + 4
   const bottom = 20
   const plotHeight = Math.max(1, height - top - bottom)
   const measure = (label: string) =>
@@ -146,20 +244,10 @@ function TimeChart({
     (smallest, point) => Math.min(smallest, point.value ?? 0),
     0,
   )
-  const intervals = Math.max(1, Math.min(4, Math.floor(plotHeight / 18)))
-  const span = max - min
-  const step = tickStep
-    ? tickStep * Math.max(1, Math.ceil(span / tickStep / intervals))
-    : wholeNumbers
-      ? Math.max(1, Math.ceil(span / intervals))
-      : span / intervals
-  const grid = span
-    ? Array.from(
-        { length: (wholeNumbers ? Math.ceil(span / step) : intervals) + 1 },
-        (_, index) => min + index * step,
-      )
-    : [0]
-  const ceiling = Math.max(max, grid[grid.length - 1])
+  const intervals = Math.max(1, Math.min(5, Math.floor(plotHeight / 26)))
+  const grid = scaleTicks(min, max, intervals, wholeNumbers, tickStep)
+  const ceiling = grid[grid.length - 1]
+  const floor = grid[0]
   const valueTicks = grid.map((value) => ({ value, label: formatTick(value) }))
   useLayoutEffect(() => {
     const axis = valueAxis.current
@@ -181,10 +269,10 @@ function TimeChart({
   const plotWidth = Math.max(1, right - left)
   const baseline = top + plotHeight
   const slot = plotWidth / points.length
-  const barWidth = Math.min(42, slot * 0.78)
+  const barWidth = Math.min(52, slot * 0.8)
   const x = (index: number) => left + slot * (index + 0.5)
   const y = (value: number) =>
-    baseline - ((value - min) / (ceiling - min || 1)) * plotHeight
+    baseline - ((value - floor) / (ceiling - floor || 1)) * plotHeight
   const ticks = categoryTicks(points, left, right, x, measure)
   const hovered = active === undefined ? undefined : points[active]
   function pointAt(bounds: DOMRect, clientX: number) {
@@ -196,6 +284,31 @@ function TimeChart({
     return index >= 0 && index < points.length ? index : undefined
   }
 
+  const linePath = line
+    ? points
+        .map((point, index) => {
+          if (point.value === null) return ""
+          const command =
+            index === 0 || points[index - 1].value === null ? "M" : "L"
+          return `${command}${x(index)} ${y(point.value)}`
+        })
+        .join(" ")
+    : ""
+  const shade =
+    line &&
+    min >= 0 &&
+    points.length > 1 &&
+    points.every((point) => point.value != null)
+  const barLabels =
+    !line &&
+    plotHeight > 90 &&
+    slot > 30 &&
+    points.every(
+      ({ value }) => value == null || measure(formatTick(value)) + 8 < slot,
+    )
+  const tooltip =
+    hovered &&
+    `${hovered.detail ?? hovered.label} · ${hovered.value === null ? "—" : format(hovered.value)}`
   return (
     <figure className="pm-stat-chart pm-stat-cartesian" aria-label="Диаграмма">
       <div className="pm-stat-axis-title pm-stat-axis-value" title={axes.value}>
@@ -205,23 +318,70 @@ function TimeChart({
         ref={plot}
         viewBox={`0 0 ${width} ${height}`}
         className="pm-stat-plot"
+        data-drill={!!(choose && hovered?.drillable)}
         role="img"
         aria-label={`${line ? "Линейная" : "Столбчатая"} диаграмма. Точек: ${points.length}. ${axes.category} · ${axes.value}.`}
         fontSize={tickFontSize}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: chart points support arrow navigation and Enter to open details.
+        tabIndex={0}
+        aria-description={
+          tooltip ?? "Стрелки влево и вправо для просмотра значений"
+        }
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) setActive(0)
+        }}
+        onBlur={() => setActive(undefined)}
+        onKeyDown={(event) => {
+          if (event.key === "Home") setActive(0)
+          else if (event.key === "End") setActive(points.length - 1)
+          else if (event.key === "ArrowRight")
+            setActive(Math.min(points.length - 1, (active ?? -1) + 1))
+          else if (event.key === "ArrowLeft")
+            setActive(Math.max(0, (active ?? points.length) - 1))
+          else if (event.key === "Escape") setActive(undefined)
+          else if (event.key === "Enter" && hovered?.drillable && hovered.key)
+            choose?.(hovered.key)
+          else return
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+        onPointerDown={(event) => {
+          pointerStart.current = { x: event.clientX, y: event.clientY }
+        }}
+        onPointerCancel={() => {
+          pointerStart.current = null
+          setActive(undefined)
+        }}
         onPointerMove={(event) => {
+          if (event.pointerType === "touch") return
           setActive(
             pointAt(event.currentTarget.getBoundingClientRect(), event.clientX),
           )
         }}
         onPointerUp={(event) => {
+          const start = pointerStart.current
+          pointerStart.current = null
+          if (
+            !start ||
+            Math.hypot(start.x - event.clientX, start.y - event.clientY) > 6
+          )
+            return
           const index = pointAt(
             event.currentTarget.getBoundingClientRect(),
             event.clientX,
           )
           const point = index === undefined ? undefined : points[index]
-          if (point?.drillable && point.key) choose?.(point.key)
+          setActive(index)
+          if (
+            point?.drillable &&
+            point.key &&
+            (event.pointerType !== "touch" || index === active)
+          )
+            choose?.(point.key)
         }}
-        onPointerLeave={() => setActive(undefined)}
+        onPointerLeave={(event) => {
+          if (event.pointerType !== "touch") setActive(undefined)
+        }}
       >
         <g ref={valueAxis}>
           {valueTicks.map(({ value, label }) => (
@@ -238,42 +398,70 @@ function TimeChart({
             </g>
           ))}
         </g>
-        {line ? (
-          <g className="pm-stat-series-line">
-            <path
-              d={points
-                .map((point, index) => {
-                  if (point.value === null) return ""
-                  const command =
-                    index === 0 || points[index - 1].value === null ? "M" : "L"
-                  return `${command}${x(index)} ${y(point.value)}`
-                })
-                .join(" ")}
-            />
-            {points.length < 24 &&
-              points.map((point, index) =>
-                point.value === null ? null : (
+        {hovered && active !== undefined && (
+          <rect
+            className="pm-stat-highlight"
+            x={x(active) - slot / 2}
+            y={top}
+            width={slot}
+            height={plotHeight}
+            rx={4}
+          />
+        )}
+        {size.width > 0 &&
+          size.height > 0 &&
+          valueLabelWidth > 0 &&
+          (line ? (
+            <g className="pm-stat-series-line">
+              {shade && (
+                <path
+                  className="pm-stat-area"
+                  d={`${linePath} L${x(points.length - 1)} ${y(0)} H${x(0)} Z`}
+                />
+              )}
+              <path d={linePath} />
+              {points.map((point, index) =>
+                point.value === null ||
+                (slot < 22 &&
+                  (points[index - 1]?.value != null ||
+                    points[index + 1]?.value != null)) ? null : (
                   <circle
-                    key={point.key ?? point.detail ?? point.label}
+                    key={point.key ?? `${index}-${point.label}`}
                     cx={x(index)}
                     cy={y(point.value)}
                     r={3.5}
                   />
                 ),
               )}
+            </g>
+          ) : (
+            <path
+              className="pm-stat-series-bars"
+              style={{ transformOrigin: `0 ${y(0)}px` }}
+              d={points
+                .map((point, index) =>
+                  point.value === null
+                    ? ""
+                    : barPath(x(index), y(0), y(point.value), barWidth),
+                )
+                .join("")}
+            />
+          ))}
+        {barLabels && (
+          <g className="pm-stat-bar-labels">
+            {points.map(({ key, value }, index) =>
+              value === null || value < 0 ? null : (
+                <text
+                  key={key ?? index}
+                  x={x(index)}
+                  y={y(value) - 6}
+                  textAnchor="middle"
+                >
+                  {formatTick(value)}
+                </text>
+              ),
+            )}
           </g>
-        ) : (
-          <path
-            className="pm-stat-series-bars"
-            d={points
-              .map((point, index) => {
-                const start = x(index) - barWidth / 2
-                return point.value === null
-                  ? ""
-                  : `M${start} ${y(0)}V${y(point.value)}h${barWidth}V${y(0)}Z`
-              })
-              .join("")}
-          />
         )}
         {ticks.map(({ index, label, center }) => (
           <g key={index}>
@@ -288,7 +476,7 @@ function TimeChart({
             </text>
           </g>
         ))}
-        {hovered && hovered.value !== null && active !== undefined && (
+        {line && hovered && hovered.value !== null && active !== undefined && (
           <circle
             className="pm-stat-point"
             cx={x(active)}
@@ -303,10 +491,22 @@ function TimeChart({
       >
         {axes.category}
       </div>
-      {hovered && (
-        <div className="pm-stat-tooltip" style={{ insetInlineStart: left }}>
-          {hovered.detail ?? hovered.label} ·{" "}
-          {hovered.value === null ? "—" : format(hovered.value)}
+      {tooltip && hovered && active !== undefined && (
+        <div
+          className="pm-stat-tooltip"
+          data-left={active >= points.length / 2}
+        >
+          <span>{hovered.detail ?? hovered.label}</span>
+          <strong>
+            {axes.value}{" "}
+            <b>{hovered.value == null ? "—" : format(hovered.value)}</b>
+          </strong>
+          {hovered.context && <small>{hovered.context}</small>}
+          {choose && hovered.drillable && (
+            <small className="pm-stat-touch-hint">
+              Ещё одно нажатие откроет экземпляры
+            </small>
+          )}
         </div>
       )}
     </figure>
@@ -329,16 +529,26 @@ function Ranking({
       (largest, point) => Math.max(largest, Math.abs(point.value ?? 0)),
       0,
     ) || 1
+  const longLabels = points.some((point) => point.label.length > 28)
   const signed = points.some((point) => (point.value ?? 0) < 0)
   return (
-    <figure className="pm-stat-chart" aria-label="Горизонтальные столбцы">
+    <figure
+      className="pm-stat-chart"
+      data-long={longLabels}
+      aria-label="Горизонтальные столбцы"
+    >
       <figcaption className="pm-stat-rank-label pm-stat-axis-title">
         <span title={axes.category}>{axes.category}</span>
         <span title={axes.value}>{axes.value}</span>
       </figcaption>
       <ul className="pm-stat-ranking nowheel">
         {points.map((point, index) => (
-          <li key={point.key ?? index} title={point.detail ?? point.label}>
+          <li
+            key={point.key ?? index}
+            title={[point.detail ?? point.label, point.context]
+              .filter(Boolean)
+              .join(" · ")}
+          >
             <div className="pm-stat-rank-label">
               {point.drillable && point.key && choose ? (
                 <button
@@ -361,10 +571,11 @@ function Ranking({
               data-signed={signed}
             >
               <span
-                style={{
-                  width: `${(Math.abs(point.value ?? 0) / max) * (signed ? 50 : 100)}%`,
-                  marginInlineStart: `${signed ? 50 + (Math.min(point.value ?? 0, 0) / max) * 50 : 0}%`,
-                }}
+                style={
+                  {
+                    "--fraction": (point.value ?? 0) / max,
+                  } as CSSProperties
+                }
               />
             </div>
           </li>
@@ -410,14 +621,20 @@ export function StatisticsChart({
         return <p className="pm-stat-no-data">В этом срезе нет данных.</p>
       if (widget.display === "number") {
         const row = data.rows[0]
+        const description =
+          data.unit === "share"
+            ? `${number(row.numerator_count ?? 0)} из ${number(row.case_count)} экз.`
+            : widget.params.filters?.length ||
+                widget.params.source === "segments"
+              ? observations(row.observation_count, row.case_count)
+              : undefined
         return (
-          <div className="pm-stat-kpi">
-            {valueLabel(row.value, data.unit, durationUnit)}
-            <small>
-              {number(row.observation_count)} наблюдений ·{" "}
-              {number(row.case_count)} экз.
-            </small>
-          </div>
+          <MetricValue
+            key={data.unit}
+            value={row.value}
+            format={format}
+            description={description}
+          />
         )
       }
       if (widget.display === "table")
@@ -430,11 +647,19 @@ export function StatisticsChart({
           />
         )
       const series = data.rows.map((row) => ({
-        label: rowLabel(row, true, binUnit),
+        label: pointLabel(row, binUnit),
         key: row.key,
         drillable: row.case_count > 0,
         value: row.value,
-        detail: `${rowLabel(row, false, binUnit)} · ${number(row.observation_count)} наблюдений · ${number(row.case_count)} экз.${data.unit === "share" ? ` · ${number(row.numerator_count ?? 0)} по условию` : ""}`,
+        detail: pointDetail(row, binUnit),
+        context:
+          data.unit === "share"
+            ? `${number(row.numerator_count ?? 0)} из ${number(row.case_count)} экз.`
+            : data.unit === "count" && row.value === row.observation_count
+              ? row.value === row.case_count
+                ? undefined
+                : `${number(row.case_count)} экз.`
+              : observations(row.observation_count, row.case_count),
       }))
       if (widget.display === "horizontal_bar")
         return (
@@ -449,9 +674,10 @@ export function StatisticsChart({
           tickStep={data.unit === "count" ? widget.count_tick_step : undefined}
           formatTick={
             data.unit === "seconds"
-              ? (value) => durationAmount(value, durationUnit)
+              ? (value) =>
+                  tickNumber(value / durationUnits[durationUnit].seconds)
               : data.unit === "share"
-                ? (value) => number(value * 100)
+                ? (value) => tickNumber(value * 100)
                 : undefined
           }
           format={format}
@@ -461,13 +687,11 @@ export function StatisticsChart({
     }
     case "kpi":
       return (
-        <div className="pm-stat-kpi">
-          {result.data.value == null
-            ? "—"
-            : result.data.unit === "seconds"
-              ? duration(result.data.value)
-              : number(result.data.value)}
-        </div>
+        <MetricValue
+          key={result.data.metric}
+          value={result.data.value}
+          format={result.data.unit === "seconds" ? duration : number}
+        />
       )
     case "case_starts": {
       const interval = result.data.interval

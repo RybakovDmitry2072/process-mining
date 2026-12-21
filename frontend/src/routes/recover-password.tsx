@@ -1,13 +1,11 @@
-import { Container, Heading, Input, Text } from "@chakra-ui/react"
+import { Input } from "@chakra-ui/react"
 import { useMutation } from "@tanstack/react-query"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { type SubmitHandler, useForm } from "react-hook-form"
-import { FiMail } from "react-icons/fi"
-
 import { type ApiError, LoginService } from "@/client"
+import { AuthPage } from "@/components/ProcessMining/Brand"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
-import { InputGroup } from "@/components/ui/input-group"
 import { isLoggedIn } from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 import { emailPattern, handleError } from "@/utils"
@@ -32,7 +30,7 @@ function RecoverPassword() {
     register,
     handleSubmit,
     reset,
-    formState: { errors, isSubmitting },
+    formState: { errors },
   } = useForm<FormData>()
   const { showSuccessToast } = useCustomToast()
 
@@ -45,7 +43,7 @@ function RecoverPassword() {
   const mutation = useMutation({
     mutationFn: recoverPassword,
     onSuccess: () => {
-      showSuccessToast("Password recovery email sent successfully.")
+      showSuccessToast("Письмо со ссылкой отправлено.")
       reset()
     },
     onError: (err: ApiError) => {
@@ -58,37 +56,35 @@ function RecoverPassword() {
   }
 
   return (
-    <Container
-      as="form"
-      onSubmit={handleSubmit(onSubmit)}
-      h="100vh"
-      maxW="sm"
-      alignItems="stretch"
-      justifyContent="center"
-      gap={4}
-      centerContent
-    >
-      <Heading size="xl" color="ui.main" textAlign="center" mb={2}>
-        Password Recovery
-      </Heading>
-      <Text textAlign="center">
-        A password recovery email will be sent to the registered account.
-      </Text>
-      <Field invalid={!!errors.email} errorText={errors.email?.message}>
-        <InputGroup w="100%" startElement={<FiMail />}>
+    <AuthPage>
+      <form className="pm-card pm-auth-card" onSubmit={handleSubmit(onSubmit)}>
+        <h1>Восстановление пароля</h1>
+        <p>Укажите почту аккаунта, чтобы получить ссылку для смены пароля.</p>
+        <Field
+          label="Электронная почта"
+          invalid={!!errors.email}
+          errorText={errors.email?.message}
+        >
           <Input
             {...register("email", {
-              required: "Email is required",
-              pattern: emailPattern,
+              required: "Введите электронную почту",
+              pattern: {
+                ...emailPattern,
+                message: "Некорректный адрес электронной почты",
+              },
             })}
-            placeholder="Email"
+            placeholder="name@example.com"
             type="email"
           />
-        </InputGroup>
-      </Field>
-      <Button variant="solid" type="submit" loading={isSubmitting}>
-        Continue
-      </Button>
-    </Container>
+        </Field>
+        <Button
+          className="pm-btn pm-primary"
+          type="submit"
+          loading={mutation.isPending}
+        >
+          Отправить ссылку
+        </Button>
+      </form>
+    </AuthPage>
   )
 }

@@ -2,13 +2,19 @@ import { useReactFlow, useViewport, type Viewport } from "@xyflow/react"
 import { useEffect, useRef } from "react"
 import { FiMinus, FiPlus } from "react-icons/fi"
 
+export function canvasPadding() {
+  return matchMedia("(max-width: 600px)").matches ? 0.14 : 0.22
+}
+
 export function CanvasControls({
   canFit,
   selectedIds,
   cameraTarget,
   onCommitViewport,
+  onFit,
 }: {
   canFit: boolean
+  onFit?: () => Promise<boolean>
   selectedIds?: string[]
   cameraTarget?: string[]
   onCommitViewport?: (viewport: Viewport) => void
@@ -68,13 +74,16 @@ export function CanvasControls({
         disabled={!canFit}
         onClick={() =>
           void apply(
-            fitView({
-              padding: 0.22,
-              maxZoom: 1,
-              duration: matchMedia("(prefers-reduced-motion: reduce)").matches
-                ? 0
-                : 220,
-            }),
+            onFit
+              ? onFit()
+              : fitView({
+                  padding: canvasPadding(),
+                  maxZoom: 1,
+                  duration: matchMedia("(prefers-reduced-motion: reduce)")
+                    .matches
+                    ? 0
+                    : 220,
+                }),
           )
         }
       >

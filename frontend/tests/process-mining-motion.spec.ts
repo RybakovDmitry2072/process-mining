@@ -270,13 +270,18 @@ test("keeps the previous graph and camera while filtering and shows the latest t
       .getByLabel("Действие", { exact: true })
       .first()
       .fill("Регистрация")
+    // The open combobox hides the rest of the form from the accessibility tree.
+    await page.getByRole("option", { name: "Регистрация", exact: true }).click()
     await menu.getByRole("button", { name: "Применить фильтры" }).click()
     await expect(page.getByText("Обновляем карту…")).toBeVisible()
     await expect(last).toBeVisible()
     expect(await transform()).toBe(camera)
 
+    const check = page.locator(".pm-map-card").filter({ hasText: "Проверка" })
+    await expect(check).toHaveAttribute("data-role", "main")
     releaseFilter()
     await expect(last).toHaveCount(0)
+    await expect(check).toHaveAttribute("data-role", "main")
     await expect(
       page.getByText("Переход отсутствует в текущем срезе."),
     ).toBeVisible()

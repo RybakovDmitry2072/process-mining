@@ -20,7 +20,7 @@ export function ExplorePeriodFields({
 }) {
   return (
     <fieldset className="pm-explore-conditions">
-      <legend>Период карточки ({timezone})</legend>
+      <legend>Период · {timezone}</legend>
       <ChoiceField
         title="Период по"
         value={periodField}

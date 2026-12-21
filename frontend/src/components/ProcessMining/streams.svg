@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="580" viewBox="0 0 1440 580" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="ink">
+      <stop stop-color="#4B83FF" stop-opacity=".7"/>
+      <stop offset=".68" stop-color="#80ACFF" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#ABC8FF" stop-opacity="0"/>
+    </linearGradient>
+    <g id="flow" stroke="url(#ink)">
+      <path d="M-20 142C175 142 184 402 492 402" stroke-width="1.4"/>
+      <path d="M-20 158C180 158 182 390 492 390" stroke-dasharray="2 5"/>
+      <path d="M-20 176C190 176 174 378 492 378"/>
+      <path d="M-20 202C200 202 182 366 492 366" stroke-dasharray="3 5"/>
+      <path d="M-20 231C184 231 204 354 492 354"/>
+      <path d="M-20 262C167 262 218 342 492 342" stroke-width="1.6"/>
+      <path d="M-20 295C188 295 250 330 492 330" stroke-dasharray="2 5"/>
+      <path d="M-20 335C180 335 282 318 492 318"/>
+      <path d="M-20 380C185 380 265 306 492 306" stroke-dasharray="3 5"/>
+      <path d="M-20 437C171 437 291 294 492 294"/>
+      <path d="M-20 506C176 506 265 282 492 282" stroke-dasharray="2 5"/>
+      <path d="M-20 568C176 568 265 270 492 270"/>
+    </g>
+    <g id="node" fill="#568bff"><circle r="10" opacity=".14"/><circle r="5" stroke="white" stroke-width="2"/></g>
+  </defs>
+  <use href="#flow"/><use href="#flow" transform="translate(1440 -14) scale(-1 1)"/>
+  <use href="#node" x="88" y="270"/><use href="#node" x="193" y="389"/>
+  <use href="#node" x="1355" y="161"/><use href="#node" x="1268" y="316"/>
+</svg>

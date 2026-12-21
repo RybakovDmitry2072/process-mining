@@ -55,7 +55,14 @@ export function widgetSubtitle(widget: Widget, timezone = "UTC") {
       route_segment: segment,
     } = widget.params
     const interval = group?.kind === "time" ? groupInterval(group) : undefined
-    const step = interval ? `Шаг ${intervalLabel(interval)}` : ""
+    const step = interval
+      ? interval.amount === 1 &&
+        (interval.unit === "day" ||
+          interval.unit === "week" ||
+          interval.unit === "month")
+        ? intervalLabels[interval.unit]
+        : `Шаг ${intervalLabel(interval)}`
+      : ""
     const route = segment
       ? `${segment.from_activity} → ${segment.to_activity}`
       : ""
@@ -115,38 +122,51 @@ export function newWidget(
 
 export function overviewWidgets(
   options: CatalogWidget[],
-  origin: { x: number; y: number },
-  viewWidth: number,
-): Widget[] {
-  const kpi = options.find((option) => option.type === "kpi")
-  const distribution = options.find(
-    (option) => option.type === "case_duration_histogram",
-  )
-  if (!kpi || !distribution) return []
-  const gap = 16
-  const sideBySide = viewWidth >= 560
-  const width = Math.max(
-    240,
-    Math.min(344, sideBySide ? (viewWidth - gap) / 2 : viewWidth),
-  )
-  const height = 176
-  const count = newWidget(kpi, { ...origin, width, height })
-  const median = newWidget(kpi, {
-    x: origin.x + (sideBySide ? width + gap : 0),
-    y: origin.y + (sideBySide ? 0 : height + gap),
-    width,
-    height,
+  maxWidgets: number,
+  spanDays = 90,
+) {
+  const catalog = new Map(options.map((option) => [option.type, option]))
+  const kpi = catalog.get("kpi")
+  const distribution = catalog.get("case_duration_histogram")
+  if (!kpi || !distribution || maxWidgets < 3) return []
+  const metrics = kpi.params?.metric?.values
+  const extended =
+    maxWidgets >= 8 &&
+    catalog.has("case_starts") &&
+    catalog.has("activity_frequency") &&
+    catalog.has("top_variants") &&
+    (!metrics ||
+      Object.keys(metricLabels).every((metric) => metrics.includes(metric)))
+  const layout = { x: 0, y: 0, width: 320, height: 128 }
+  const metricKeys = extended
+    ? (Object.keys(metricLabels) as (keyof typeof metricLabels)[])
+    : (["case_count", "median_duration"] as const)
+  const cards: Widget[] = metricKeys.map((metric) => ({
+    id: crypto.randomUUID(),
+    type: "kpi",
+    params: { metric },
+    layout,
+  }))
+  const charts: CatalogWidget["type"][] = extended
+    ? [
+        "case_starts",
+        "case_duration_histogram",
+        "activity_frequency",
+        "top_variants",
+      ]
+    : ["case_duration_histogram"]
+  charts.forEach((type) => {
+    const option = catalog.get(type)
+    if (!option) return
+    const widget = newWidget(option, layout)
+    if (!widget) return
+    if (widget.type === "case_starts" && option.displays.includes("line")) {
+      widget.display = "line"
+      widget.params = {
+        interval: spanDays <= 45 ? "day" : spanDays <= 365 ? "week" : "month",
+      }
+    }
+    cards.push(widget)
   })
-  const histogram = newWidget(distribution, {
-    x: origin.x,
-    y: origin.y + (sideBySide ? 1 : 2) * (height + gap),
-    width: sideBySide ? width * 2 + gap : width,
-    height: 306,
-  })
-  if (!count || median?.type !== "kpi" || !histogram) return []
-  return [
-    count,
-    { ...median, params: { metric: "median_duration" } },
-    histogram,
-  ]
+  return cards
 }

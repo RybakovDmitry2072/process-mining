@@ -1,10 +1,8 @@
-import { Container, Heading, Text } from "@chakra-ui/react"
 import { useMutation } from "@tanstack/react-query"
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { type SubmitHandler, useForm } from "react-hook-form"
-import { FiLock } from "react-icons/fi"
-
 import { type ApiError, LoginService, type NewPassword } from "@/client"
+import { AuthPage } from "@/components/ProcessMining/Brand"
 import { Button } from "@/components/ui/button"
 import { PasswordInput } from "@/components/ui/password-input"
 import { isLoggedIn } from "@/hooks/useAuth"
@@ -54,7 +52,7 @@ function ResetPassword() {
   const mutation = useMutation({
     mutationFn: resetPassword,
     onSuccess: () => {
-      showSuccessToast("Password updated successfully.")
+      showSuccessToast("Пароль изменён.")
       reset()
       navigate({ to: "/login" })
     },
@@ -68,39 +66,33 @@ function ResetPassword() {
   }
 
   return (
-    <Container
-      as="form"
-      onSubmit={handleSubmit(onSubmit)}
-      h="100vh"
-      maxW="sm"
-      alignItems="stretch"
-      justifyContent="center"
-      gap={4}
-      centerContent
-    >
-      <Heading size="xl" color="ui.main" textAlign="center" mb={2}>
-        Reset Password
-      </Heading>
-      <Text textAlign="center">
-        Please enter your new password and confirm it to reset your password.
-      </Text>
-      <PasswordInput
-        startElement={<FiLock />}
-        type="new_password"
-        errors={errors}
-        {...register("new_password", passwordRules())}
-        placeholder="New Password"
-      />
-      <PasswordInput
-        startElement={<FiLock />}
-        type="confirm_password"
-        errors={errors}
-        {...register("confirm_password", confirmPasswordRules(getValues))}
-        placeholder="Confirm Password"
-      />
-      <Button variant="solid" type="submit">
-        Reset Password
-      </Button>
-    </Container>
+    <AuthPage>
+      <form className="pm-card pm-auth-card" onSubmit={handleSubmit(onSubmit)}>
+        <h1>Сменить пароль</h1>
+        <PasswordInput
+          type="new_password"
+          errors={errors}
+          {...register("new_password", passwordRules())}
+          fieldLabel="Новый пароль"
+          autoComplete="new-password"
+          placeholder="Новый пароль"
+        />
+        <PasswordInput
+          type="confirm_password"
+          errors={errors}
+          {...register("confirm_password", confirmPasswordRules(getValues))}
+          fieldLabel="Повторите пароль"
+          autoComplete="new-password"
+          placeholder="Повторите пароль"
+        />
+        <Button
+          className="pm-btn pm-primary"
+          type="submit"
+          loading={mutation.isPending}
+        >
+          Сменить пароль
+        </Button>
+      </form>
+    </AuthPage>
   )
 }

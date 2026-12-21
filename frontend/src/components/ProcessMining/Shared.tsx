@@ -1,7 +1,12 @@
 import { Button, Flex, Text } from "@chakra-ui/react"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
-import { FiChevronLeft, FiChevronRight, FiX } from "react-icons/fi"
+import {
+  FiAlertCircle,
+  FiChevronLeft,
+  FiChevronRight,
+  FiX,
+} from "react-icons/fi"
 import UserMenu from "@/components/Common/UserMenu"
 import {
   DrawerBackdrop,
@@ -11,19 +16,18 @@ import {
   DrawerRoot,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { Brand } from "./Brand"
 import { errorMessage } from "./model"
 
 export function MiningHeader() {
   return (
     <header className="pm-header pm-main-header">
-      <Link to="/" className="pm-brand">
-        <span>PM</span> Process Mining
-      </Link>
+      <Brand />
       <nav className="pm-main-nav" aria-label="Основная навигация">
-        <Link to="/logs" className="pm-main-nav-link">
+        <Link viewTransition to="/logs" className="pm-main-nav-link">
           Журналы
         </Link>
-        <Link to="/data-models" className="pm-main-nav-link">
+        <Link viewTransition to="/data-models" className="pm-main-nav-link">
           Модели данных
         </Link>
       </nav>
@@ -50,6 +54,7 @@ export function Problem({
       align="center"
       wrap="wrap"
     >
+      <FiAlertCircle aria-hidden />
       <Text>{errorMessage(error, fallback)}</Text>
       {retry && (
         <Button size="xs" variant="outline" type="button" onClick={retry}>

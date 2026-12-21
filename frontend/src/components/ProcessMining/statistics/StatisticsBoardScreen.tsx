@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { FiBarChart2, FiPlus } from "react-icons/fi"
+import { FiBarChart2, FiFilter, FiPlus } from "react-icons/fi"
 import {
   type BoardExploreWidget,
   LogsService,
@@ -10,12 +10,7 @@ import {
 import { AnalysisMenu } from "../AnalysisMenu"
 import { GeneralFilters } from "../GeneralFilters"
 import { DetailDrawer, Problem } from "../Shared"
-import {
-  newWidget,
-  overviewWidgets,
-  widgetLabels,
-  widgetTitle,
-} from "./catalog"
+import { newWidget, overviewWidgets, widgetLabels } from "./catalog"
 import { ExploreDetails } from "./ExploreDetails"
 import { ExploreSettings } from "./ExploreSettings"
 import {
@@ -26,6 +21,7 @@ import {
   exploreTemplate,
   routeSegmentTemplate,
 } from "./exploreCard"
+import { arrangeWidgets, placeWidget } from "./layout"
 import { type LayoutChange, StatisticsCanvas } from "./StatisticsCanvas"
 import {
   boardKey,
@@ -35,6 +31,7 @@ import {
   useStatisticsResults,
   type Widget,
 } from "./state"
+import { WidgetIcon } from "./WidgetIcon"
 import { WidgetSettings } from "./WidgetSettings"
 import "./statistics.css"
 
@@ -43,11 +40,15 @@ const noWidgets: NonNullable<StatisticsBoard["widgets"]> = []
 export function StatisticsBoardScreen({
   logId,
   activities,
+  firstEvent,
+  lastEvent,
   timezone = "UTC",
   actionsTarget,
 }: {
   logId: string
   activities: string[]
+  firstEvent?: string | null
+  lastEvent?: string | null
   timezone?: string
   actionsTarget: HTMLDivElement | null
 }) {
@@ -64,6 +65,11 @@ export function StatisticsBoardScreen({
       <BoardEditor
         logId={logId}
         initial={board.data}
+        spanDays={
+          firstEvent && lastEvent
+            ? (Date.parse(lastEvent) - Date.parse(firstEvent)) / 86400000
+            : undefined
+        }
         activities={activities}
         timezone={timezone}
         actionsTarget={actionsTarget}
@@ -92,12 +98,14 @@ export function StatisticsBoardScreen({
 function BoardEditor({
   logId,
   initial,
+  spanDays,
   activities,
   timezone,
   actionsTarget,
 }: {
   logId: string
   initial: StatisticsBoard
+  spanDays?: number
   activities: string[]
   timezone: string
   actionsTarget: HTMLDivElement | null
@@ -153,81 +161,83 @@ function BoardEditor({
   const atLimit =
     catalog.data !== undefined && widgets.length >= catalog.data.max_widgets
 
+  const canAddOverview =
+    catalog.data &&
+    catalog.data.max_widgets >= 3 &&
+    catalog.data.widgets.some(({ type }) => type === "kpi") &&
+    catalog.data.widgets.some(({ type }) => type === "case_duration_histogram")
+
+  function canvasSize() {
+    const element = canvas.current
+    if (!element) return
+    return {
+      width: element.clientWidth,
+      height:
+        element.clientHeight -
+        (element.querySelector(".pm-stat-footer")?.clientHeight ?? 0),
+    }
+  }
+
   function addOverview() {
-    const rect = canvas.current?.getBoundingClientRect()
-    if (!rect || !catalog.data || catalog.data.max_widgets < 3) return
+    const size = canvasSize()
+    if (!size || !catalog.data) return
     const cards = overviewWidgets(
       catalog.data.widgets,
-      {
-        x: 24 - viewport.x / viewport.zoom,
-        y: 24 - viewport.y / viewport.zoom,
-      },
-      rect.width / viewport.zoom - 48,
+      catalog.data.max_widgets,
+      spanDays,
     )
     if (!cards.length) return
+    const overview = explore
+      ? cards.map((card) => asExploreWidget(card, explore) ?? card)
+      : cards
     change((current) =>
       current.widgets?.length
         ? current
         : {
             ...current,
-            widgets: explore
-              ? cards.map((card) => asExploreWidget(card, explore) ?? card)
-              : cards,
+            ...arrangeWidgets(overview, size.width, size.height),
           },
     )
   }
 
-  function add(card: Widget) {
-    const rect = canvas.current?.getBoundingClientRect()
-    if (!rect || !catalog.data || atLimit) return
-
-    const viewWidth = rect.width / viewport.zoom
-    const viewHeight = rect.height / viewport.zoom
-    const padding = 24
-    const originX = -viewport.x / viewport.zoom + padding
-    const originY = -viewport.y / viewport.zoom + padding
-    const width = Math.max(240, Math.min(448, viewWidth - padding * 2))
-    const height = card.display === "number" || card.type === "kpi" ? 176 : 306
-    const columns = Math.max(
-      1,
-      Math.floor((viewWidth - padding) / (width + padding)),
-    )
-    let position = { x: originX, y: originY }
-    for (let index = 0; index <= widgets.length * (columns + 2); index++) {
-      position = {
-        x: originX + (index % columns) * (width + padding),
-        y: originY + Math.floor(index / columns) * (height + padding),
-      }
-      if (
-        !widgets.some(
-          ({ layout }) =>
-            position.x < layout.x + layout.width + padding &&
-            position.x + width + padding > layout.x &&
-            position.y < layout.y + layout.height + padding &&
-            position.y + height + padding > layout.y,
-        )
-      )
-        break
-
-      if (index === widgets.length * (columns + 2)) {
-        position = {
-          x: originX,
-          y: Math.max(
-            originY,
-            ...widgets.map(({ layout }) => layout.y + layout.height + padding),
-          ),
-        }
-      }
+  const [previousLayout, setPreviousLayout] = useState<{
+    before: Widget[]
+    after: Widget[]
+    viewport: typeof viewport
+  }>()
+  const canUndo = previousLayout?.after === widgets
+  function arrange() {
+    const size = canvasSize()
+    if (!size) return
+    if (previousLayout && canUndo) {
+      change((current) => ({
+        ...current,
+        widgets: previousLayout.before,
+        viewport: previousLayout.viewport,
+      }))
+      setPreviousLayout(undefined)
+      return
     }
+    const arranged = arrangeWidgets(widgets, size.width, size.height)
+    setPreviousLayout({ before: widgets, after: arranged.widgets, viewport })
+    change((current) => ({ ...current, ...arranged }))
+  }
 
-    const widget = { ...card, layout: { ...position, width, height } }
-    const nextViewport =
-      position.y + height > -viewport.y / viewport.zoom + viewHeight
-        ? { ...viewport, y: (padding - position.y) * viewport.zoom }
-        : viewport
+  function add(card: Widget) {
+    const size = canvasSize()
+    if (!size || !catalog.data || atLimit) return
+    const { widget, viewport: nextViewport } = placeWidget(
+      card,
+      widgets,
+      viewport,
+      size.width,
+      size.height,
+    )
     change((current) => ({
       ...current,
-      viewport: nextViewport,
+      viewport: canvas.current?.querySelector(".pm-stat-list")
+        ? viewport
+        : nextViewport,
       widgets: [...(current.widgets ?? []), widget],
     }))
     setDialog(undefined)
@@ -264,6 +274,7 @@ function BoardEditor({
           <>
             <AnalysisMenu
               label="Фильтры"
+              icon={<FiFilter />}
               panelLabel="Фильтры статистики"
               count={filterCount}
               disabled={disabled}
@@ -302,24 +313,26 @@ function BoardEditor({
                     <div className="pm-stat-catalog">
                       {explore && (
                         <>
-                          <h3>Создать график</h3>
-                          {explore.displays.map((display) => (
-                            <button
-                              className="pm-btn"
-                              type="button"
-                              key={display}
-                              onClick={() => {
-                                close()
-                                setDialog({
-                                  kind: "create",
-                                  widget: exploreDraft(display, explore),
-                                })
-                              }}
-                            >
-                              <FiBarChart2 /> {displayLabels[display]}{" "}
-                              <FiPlus />
-                            </button>
-                          ))}
+                          <h3>Вид карточки</h3>
+                          <div className="pm-stat-displays">
+                            {explore.displays.map((display) => (
+                              <button
+                                className="pm-btn"
+                                type="button"
+                                key={display}
+                                onClick={() => {
+                                  close()
+                                  setDialog({
+                                    kind: "create",
+                                    widget: exploreDraft(display, explore),
+                                  })
+                                }}
+                              >
+                                <WidgetIcon kind={display} />{" "}
+                                {displayLabels[display]}
+                              </button>
+                            ))}
+                          </div>
                           <h3>Готовые шаблоны</h3>
                           <button
                             type="button"
@@ -332,7 +345,8 @@ function BoardEditor({
                               })
                             }}
                           >
-                            <FiBarChart2 /> Динамика событий <FiPlus />
+                            <WidgetIcon kind="activity_frequency" /> Динамика
+                            событий <FiPlus />
                           </button>
                           {explore.fields.some(
                             (field) => field.id === "segment.duration",
@@ -348,7 +362,8 @@ function BoardEditor({
                                 })
                               }}
                             >
-                              <FiBarChart2 /> Участок маршрута <FiPlus />
+                              <WidgetIcon kind="top_variants" /> Участок
+                              маршрута <FiPlus />
                             </button>
                           )}
                         </>
@@ -375,7 +390,13 @@ function BoardEditor({
                             }
                           }}
                         >
-                          <FiBarChart2 />{" "}
+                          <WidgetIcon
+                            kind={
+                              explore && option.type === "kpi"
+                                ? "case_count"
+                                : option.type
+                            }
+                          />{" "}
                           {explore && option.type === "kpi"
                             ? "Число экземпляров"
                             : widgetLabels[option.type]}{" "}
@@ -427,26 +448,28 @@ function BoardEditor({
         </div>
       )}
       <div className="pm-stat-canvas" ref={canvas}>
-        <output className="pm-stat-status">
-          {atLimit
-            ? `Достигнут лимит карточек · ${catalog.data?.max_widgets}`
-            : status.kind === "saving"
-              ? "Сохраняем…"
-              : status.kind === "saved"
-                ? "Сохранено"
-                : status.kind === "loading"
-                  ? "Загружаем версию…"
-                  : ""}
-          {results.staleIds.size > 0 && (
-            <span className="pm-stat-refresh-status">
-              {results.isFetching
-                ? "Обновляем статистику…"
-                : "Показаны предыдущие данные"}
-            </span>
-          )}
-        </output>
         <StatisticsCanvas
           key={editor.layoutVersion}
+          status={
+            <output className="pm-stat-status">
+              {atLimit
+                ? `Достигнут лимит карточек · ${catalog.data?.max_widgets}`
+                : status.kind === "saving"
+                  ? "Сохраняем…"
+                  : status.kind === "saved"
+                    ? "Сохранено"
+                    : status.kind === "loading"
+                      ? "Загружаем версию…"
+                      : ""}
+              {results.staleIds.size > 0 && (
+                <span className="pm-stat-refresh-status">
+                  {results.isFetching
+                    ? "Обновляем статистику…"
+                    : "Показаны предыдущие данные"}
+                </span>
+              )}
+            </output>
+          }
           timezone={timezone}
           widgets={widgets}
           results={results.visible}
@@ -457,6 +480,8 @@ function BoardEditor({
           disabled={disabled}
           edit={(id) => setDialog({ kind: "edit", id })}
           details={(id, key) => setDialog({ kind: "details", id, key })}
+          arrange={arrange}
+          canUndo={canUndo}
           updateLayouts={updateLayouts}
           updateViewport={(next) => {
             change((current) => {
@@ -471,24 +496,25 @@ function BoardEditor({
         />
         {widgets.length === 0 && (
           <div className="pm-stat-empty">
-            <FiBarChart2 />
+            <span className="pm-stat-empty-icon">
+              <FiBarChart2 />
+            </span>
             <h2>Холст пока пуст</h2>
-            <p>Добавьте показатель или график из каталога.</p>
-            {catalog.data &&
-              catalog.data.max_widgets >= 3 &&
-              catalog.data.widgets.some(({ type }) => type === "kpi") &&
-              catalog.data.widgets.some(
-                ({ type }) => type === "case_duration_histogram",
-              ) && (
-                <button
-                  type="button"
-                  className="pm-btn pm-primary"
-                  disabled={disabled}
-                  onClick={addOverview}
-                >
-                  Добавить обзор процесса
-                </button>
-              )}
+            <p>
+              {canAddOverview
+                ? "Начните с обзора процесса или добавьте график из каталога."
+                : "Добавьте показатель или график из каталога."}
+            </p>
+            {canAddOverview && (
+              <button
+                type="button"
+                className="pm-btn pm-primary"
+                disabled={disabled}
+                onClick={addOverview}
+              >
+                Добавить обзор процесса
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -499,6 +525,7 @@ function BoardEditor({
         >
           <div className="pm pm-stat-dialog">
             <ExploreSettings
+              filters={board.filters ?? {}}
               logId={logId}
               widget={creating}
               catalog={explore}
@@ -532,12 +559,13 @@ function BoardEditor({
         )}
       {editing && (
         <DetailDrawer
-          title={`Настройки · ${widgetTitle(editing)}`}
+          title="Настройки карточки"
           onClose={() => setDialog(undefined)}
         >
           <div className="pm pm-stat-dialog">
             {editingExplore && explore ? (
               <ExploreSettings
+                filters={board.filters ?? {}}
                 logId={logId}
                 key={editing.id}
                 widget={editingExplore}

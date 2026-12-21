@@ -30,6 +30,7 @@ export interface PasswordVisibilityProps {
 export interface PasswordInputProps
   extends InputProps,
     PasswordVisibilityProps {
+  fieldLabel?: string
   rootProps?: GroupProps
   startElement?: React.ReactNode
   type: string
@@ -39,6 +40,7 @@ export interface PasswordInputProps
 export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
   function PasswordInput(props, ref) {
     const {
+      fieldLabel,
       rootProps,
       defaultVisible,
       visible: visibleProp,
@@ -60,6 +62,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
 
     return (
       <Field
+        label={fieldLabel}
         invalid={!!errors[type]}
         errorText={errors[type]?.message}
         alignSelf="start"
@@ -70,11 +73,13 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
           endElement={
             <VisibilityTrigger
               disabled={rest.disabled}
+              aria-label={visible ? "Скрыть пароль" : "Показать пароль"}
+              aria-pressed={visible}
+              onClick={() => setVisible(!visible)}
               onPointerDown={(e) => {
                 if (rest.disabled) return
                 if (e.button !== 0) return
                 e.preventDefault()
-                setVisible(!visible)
               }}
             >
               {visible ? visibilityIcon.off : visibilityIcon.on}
@@ -97,14 +102,13 @@ const VisibilityTrigger = forwardRef<HTMLButtonElement, ButtonProps>(
   function VisibilityTrigger(props, ref) {
     return (
       <IconButton
-        tabIndex={-1}
+        type="button"
         ref={ref}
         me="-2"
         aspectRatio="square"
         size="sm"
         variant="ghost"
         height="calc(100% - {spacing.2})"
-        aria-label="Toggle password visibility"
         color="inherit"
         {...props}
       />

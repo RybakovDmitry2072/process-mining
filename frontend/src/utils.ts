@@ -15,12 +15,12 @@ export const passwordRules = (isRequired = true) => {
   const rules: any = {
     minLength: {
       value: 8,
-      message: "Password must be at least 8 characters",
+      message: "Пароль должен содержать не менее 8 символов",
     },
   }
 
   if (isRequired) {
-    rules.required = "Password is required"
+    rules.required = "Введите пароль"
   }
 
   return rules
@@ -33,12 +33,12 @@ export const confirmPasswordRules = (
   const rules: any = {
     validate: (value: string) => {
       const password = getValues().password || getValues().new_password
-      return value === password ? true : "The passwords do not match"
+      return value === password ? true : "Пароли не совпадают"
     },
   }
 
   if (isRequired) {
-    rules.required = "Password confirmation is required"
+    rules.required = "Подтвердите пароль"
   }
 
   return rules

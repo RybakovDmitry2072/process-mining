@@ -93,7 +93,7 @@ export function Cases({
         {!!cases.data?.items.length && (
           <>
             <div className="pm-table-wrap">
-              <table className="pm-table">
+              <table className="pm-table pm-records">
                 <thead>
                   <tr>
                     <th>Экземпляр</th>
@@ -110,10 +110,16 @@ export function Cases({
                   {cases.data.items.map((item) => (
                     <tr key={item.case_id}>
                       <td>{item.case_id}</td>
-                      <td>{number(item.event_count)}</td>
-                      <td>{formatDate(item.first_event_at, timezone, true)}</td>
-                      <td>{formatDate(item.last_event_at, timezone, true)}</td>
-                      <td>{duration(item.observed_duration_seconds)}</td>
+                      <td data-label="События">{number(item.event_count)}</td>
+                      <td data-label="Первое событие">
+                        {formatDate(item.first_event_at, timezone, true)}
+                      </td>
+                      <td data-label="Последнее событие">
+                        {formatDate(item.last_event_at, timezone, true)}
+                      </td>
+                      <td data-label="Интервал">
+                        {duration(item.observed_duration_seconds)}
+                      </td>
                       <td>
                         <button
                           type="button"

@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
-import { FiArrowLeft } from "react-icons/fi"
+import {
+  FiArrowLeft,
+  FiCheckSquare,
+  FiGitBranch,
+  FiSliders,
+} from "react-icons/fi"
 import {
   type AnalysisFilters,
   LogsService,
@@ -15,6 +20,7 @@ import { AnalysisMenu } from "./AnalysisMenu"
 import { Cases, Timeline } from "./Cases"
 import { GeneralFilters } from "./GeneralFilters"
 import { graphLayoutOptions, type LayoutDirection } from "./graphLayout"
+import { MapMetricSwitch } from "./MapMetricSwitch"
 import {
   type Analysis,
   analysisFilterChips,
@@ -58,6 +64,38 @@ function readAppliedScenarios(key: string): [string, number][] {
   }
 }
 
+function useLogAnalysis(
+  logId: string,
+  mapFilters: AnalysisFilters,
+  visibleRoutes: string[],
+  comparing: boolean,
+) {
+  return useQuery({
+    queryKey: ["log-analysis", logId, mapFilters, comparing],
+    queryFn: async ({ signal }) => {
+      const request = LogsService.analyzeLog({
+        logId,
+        requestBody: { filters: mapFilters, include_variants: true },
+      })
+      const cancel = () => request.cancel()
+      signal.addEventListener("abort", cancel, { once: true })
+      try {
+        const data = (await request) as Analysis
+        signal.throwIfAborted()
+        return {
+          data,
+          filters: mapFilters,
+          applied: visibleRoutes,
+          comparing,
+        }
+      } finally {
+        signal.removeEventListener("abort", cancel)
+      }
+    },
+    staleTime: Infinity,
+  })
+}
+
 export function AnalysisScreen({
   logId,
   statisticsOpen,
@@ -85,7 +123,9 @@ export function AnalysisScreen({
   const layoutPreferenceKey = `pm-map-direction:${logId}`
   const [direction, setDirection] = useState<LayoutDirection>(() => {
     try {
-      return localStorage.getItem(layoutPreferenceKey) === "vertical"
+      const saved = localStorage.getItem(layoutPreferenceKey)
+      if (saved === "vertical" || saved === "horizontal") return saved
+      return matchMedia("(max-width: 600px)").matches
         ? "vertical"
         : "horizontal"
     } catch {
@@ -137,30 +177,14 @@ export function AnalysisScreen({
     }),
     [filters, visibleRoutes],
   )
-  const analysis = useQuery({
-    queryKey: ["log-analysis", logId, mapFilters, !!compareIds],
-    queryFn: async ({ signal }) => {
-      const request = LogsService.analyzeLog({
-        logId,
-        requestBody: { filters: mapFilters, include_variants: true },
-      })
-      const cancel = () => request.cancel()
-      signal.addEventListener("abort", cancel, { once: true })
-      try {
-        const data = (await request) as Analysis
-        signal.throwIfAborted()
-        return {
-          data,
-          filters: mapFilters,
-          applied: visibleRoutes,
-          comparing: !!compareIds,
-        }
-      } finally {
-        signal.removeEventListener("abort", cancel)
-      }
-    },
-    staleTime: Infinity,
-  })
+  const analysis = useLogAnalysis(
+    logId,
+    mapFilters,
+    visibleRoutes,
+    !!compareIds,
+  )
+  // Shares the active query when unfiltered, including after clearing filters.
+  const fullAnalysis = useLogAnalysis(logId, {}, [], false)
   const layoutOptions = useMemo(
     () => graphLayoutOptions(analysis.data?.data, direction),
     [analysis.data, direction],
@@ -483,6 +507,7 @@ export function AnalysisScreen({
               <button
                 type="button"
                 className="pm-btn pm-ghost"
+                aria-label="Проверка правила"
                 aria-pressed={rulesOpen}
                 onClick={() => {
                   setRulesOpen(!rulesOpen)
@@ -490,39 +515,34 @@ export function AnalysisScreen({
                   setActiveEdge(undefined)
                 }}
               >
-                Проверка правила
+                <FiCheckSquare aria-hidden="true" />
+                <span className="pm-full-label">Проверка правила</span>
+                <span className="pm-short-label">Правило</span>
               </button>
               {frame?.frequent && (
                 <button
                   type="button"
                   className="pm-btn pm-ghost"
+                  aria-label="Самый частый маршрут"
                   aria-pressed={focusFrequent}
                   onClick={() => setFocusFrequent(!focusFrequent)}
                   disabled={visibleRoutes.length > 0}
                   title={`${number(frame.frequent.case_count)} экземпляров · ${percent(frame.frequent.case_share)}`}
                 >
-                  Самый частый маршрут
+                  <FiGitBranch aria-hidden="true" />
+                  <span className="pm-full-label">Самый частый маршрут</span>
+                  <span className="pm-short-label">Частый путь</span>
                 </button>
               )}
 
-              <button
-                type="button"
-                className="pm-btn pm-ghost"
-                aria-pressed={mode === "frequency"}
-                onClick={() => setMode("frequency")}
-              >
-                Частота
-              </button>
-              <button
-                type="button"
-                className="pm-btn pm-ghost"
-                aria-pressed={mode === "time"}
-                onClick={() => setMode("time")}
-              >
-                Время между событиями
-              </button>
+              <MapMetricSwitch
+                time={mode === "time"}
+                timeLabel="Время между событиями"
+                onChange={(time) => setMode(time ? "time" : "frequency")}
+              />
               <div className="pm-map-view-menu">
                 <AnalysisMenu
+                  icon={<FiSliders aria-hidden="true" />}
                   label="Вид карты"
                   panelLabel="Настройки вида карты"
                 >
@@ -599,6 +619,7 @@ export function AnalysisScreen({
             <>
               <ProcessMap
                 graph={frame.graph}
+                fullGraph={fullAnalysis.data?.data.graph}
                 layout={frame.layout}
                 direction={frame.direction}
                 comparison={comparison}
@@ -797,6 +818,8 @@ export function AnalysisScreen({
         <div className="pm-stat-view" hidden={!statisticsOpen}>
           <StatisticsBoardScreen
             logId={logId}
+            firstEvent={log.data?.first_event_at}
+            lastEvent={log.data?.last_event_at}
             timezone={log.data?.timezone}
             actionsTarget={statisticsOpen ? statisticsActions : null}
             activities={allActivities.data ?? []}

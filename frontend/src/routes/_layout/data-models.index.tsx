@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { FiArrowRight, FiPlus } from "react-icons/fi"
+import { FiArrowRight, FiDatabase, FiPlus } from "react-icons/fi"
 import { DataModelsService } from "@/client"
 import { MiningHeader, Problem } from "@/components/ProcessMining/Shared"
 
@@ -20,7 +20,11 @@ function DataModels() {
       <main className="pm-page pm-data-page">
         <div className="pm-page-heading">
           <h1>Модели данных</h1>
-          <Link className="pm-btn pm-primary" to="/data-models/new">
+          <Link
+            viewTransition
+            className="pm-btn pm-primary"
+            to="/data-models/new"
+          >
             <FiPlus aria-hidden="true" /> Создать модель
           </Link>
         </div>
@@ -33,12 +37,19 @@ function DataModels() {
               retry={() => models.refetch()}
             />
           )}
-          {models.data?.length === 0 && <p>Моделей пока нет.</p>}
+          {models.data?.length === 0 && (
+            <div className="pm-empty">
+              <FiDatabase aria-hidden />
+              <strong>Моделей пока нет.</strong>
+              <p>Создайте модель, чтобы добавить таблицы и источники данных.</p>
+            </div>
+          )}
           {!!models.data?.length && (
             <ul className="pm-data-list">
               {models.data.map((model) => (
                 <li key={model.id}>
                   <Link
+                    viewTransition
                     className="pm-data-list-link"
                     to="/data-models/$modelId"
                     params={{ modelId: model.id }}

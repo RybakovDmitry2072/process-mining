@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react"
+import { FiPlus } from "react-icons/fi"
 import type { ExploreField, ExploreFilter } from "@/client"
 import { ChoiceField } from "../ChoiceField"
 import {
@@ -252,7 +253,7 @@ export function Conditions({
         disabled={conditions.length >= 16 || !fields.length}
         onClick={() => update([...conditions, defaults(fields[0])])}
       >
-        Добавить условие
+        <FiPlus /> Добавить условие
       </button>
     </fieldset>
   )

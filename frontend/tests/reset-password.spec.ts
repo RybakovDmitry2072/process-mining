@@ -9,22 +9,24 @@ test("Password Recovery title is visible", async ({ page }) => {
   await page.goto("/recover-password")
 
   await expect(
-    page.getByRole("heading", { name: "Password Recovery" }),
+    page.getByRole("heading", { name: "Восстановление пароля" }),
   ).toBeVisible()
 })
 
 test("Input is visible, empty and editable", async ({ page }) => {
   await page.goto("/recover-password")
 
-  await expect(page.getByPlaceholder("Email")).toBeVisible()
-  await expect(page.getByPlaceholder("Email")).toHaveText("")
-  await expect(page.getByPlaceholder("Email")).toBeEditable()
+  await expect(page.getByPlaceholder("name@example.com")).toBeVisible()
+  await expect(page.getByPlaceholder("name@example.com")).toHaveText("")
+  await expect(page.getByPlaceholder("name@example.com")).toBeEditable()
 })
 
 test("Continue button is visible", async ({ page }) => {
   await page.goto("/recover-password")
 
-  await expect(page.getByRole("button", { name: "Continue" })).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Отправить ссылку" }),
+  ).toBeVisible()
 })
 
 test("User can reset password successfully using the link", async ({
@@ -40,9 +42,9 @@ test("User can reset password successfully using the link", async ({
   await signUpNewUser(page, fullName, email, password)
 
   await page.goto("/recover-password")
-  await page.getByPlaceholder("Email").fill(email)
+  await page.getByPlaceholder("name@example.com").fill(email)
 
-  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByRole("button", { name: "Отправить ссылку" }).click()
 
   const emailData = await findLastEmail({
     request,
@@ -64,10 +66,10 @@ test("User can reset password successfully using the link", async ({
   // Set the new password and confirm it
   await page.goto(url)
 
-  await page.getByPlaceholder("New Password").fill(newPassword)
-  await page.getByPlaceholder("Confirm Password").fill(newPassword)
-  await page.getByRole("button", { name: "Reset Password" }).click()
-  await expect(page.getByText("Password updated successfully")).toBeVisible()
+  await page.getByPlaceholder("Новый пароль").fill(newPassword)
+  await page.getByPlaceholder("Повторите пароль").fill(newPassword)
+  await page.getByRole("button", { name: "Сменить пароль" }).click()
+  await expect(page.getByText("Пароль изменён")).toBeVisible()
 
   // Check if the user is able to login with the new password
   await logInUser(page, email, newPassword)
@@ -79,9 +81,9 @@ test("Expired or invalid reset link", async ({ page }) => {
 
   await page.goto(invalidUrl)
 
-  await page.getByPlaceholder("New Password").fill(password)
-  await page.getByPlaceholder("Confirm Password").fill(password)
-  await page.getByRole("button", { name: "Reset Password" }).click()
+  await page.getByPlaceholder("Новый пароль").fill(password)
+  await page.getByPlaceholder("Повторите пароль").fill(password)
+  await page.getByRole("button", { name: "Сменить пароль" }).click()
 
   await expect(page.getByText("Invalid token")).toBeVisible()
 })
@@ -96,8 +98,8 @@ test("Weak new password validation", async ({ page, request }) => {
   await signUpNewUser(page, fullName, email, password)
 
   await page.goto("/recover-password")
-  await page.getByPlaceholder("Email").fill(email)
-  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByPlaceholder("name@example.com").fill(email)
+  await page.getByRole("button", { name: "Отправить ссылку" }).click()
 
   const emailData = await findLastEmail({
     request,
@@ -115,11 +117,11 @@ test("Weak new password validation", async ({ page, request }) => {
 
   // Set a weak new password
   await page.goto(url)
-  await page.getByPlaceholder("New Password").fill(weakPassword)
-  await page.getByPlaceholder("Confirm Password").fill(weakPassword)
-  await page.getByRole("button", { name: "Reset Password" }).click()
+  await page.getByPlaceholder("Новый пароль").fill(weakPassword)
+  await page.getByPlaceholder("Повторите пароль").fill(weakPassword)
+  await page.getByRole("button", { name: "Сменить пароль" }).click()
 
   await expect(
-    page.getByText("Password must be at least 8 characters"),
+    page.getByText("Пароль должен содержать не менее 8 символов"),
   ).toBeVisible()
 })

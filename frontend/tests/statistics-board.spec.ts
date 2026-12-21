@@ -22,7 +22,7 @@ const catalog = {
   ],
 }
 
-async function setup(page: Page, withExplorer = false) {
+async function setup(page: Page, withExplorer = false, fullCatalog = false) {
   let board: StatisticsBoard = {
     revision: 0,
     filters: {},
@@ -52,6 +52,27 @@ async function setup(page: Page, withExplorer = false) {
         withExplorer
           ? {
               ...catalog,
+              ...(fullCatalog && {
+                widgets: [
+                  ...catalog.widgets.filter((option) => option.type !== "kpi"),
+                  {
+                    type: "kpi",
+                    displays: ["number"],
+                    params: {
+                      metric: {
+                        values: [
+                          "case_count",
+                          "event_count",
+                          "variant_count",
+                          "median_duration",
+                        ],
+                      },
+                    },
+                  },
+                  { type: "activity_frequency", displays: ["horizontal_bar"] },
+                  { type: "top_variants", displays: ["horizontal_bar"] },
+                ],
+              }),
               explore: {
                 displays: [
                   "number",
@@ -311,9 +332,9 @@ test("saves chart positions and recalculates only changed data", async ({
   const statisticsGrid = page
     .locator(".pm-stat-view")
     .getByTestId("rf__background")
-  await expect(mapGrid.locator("pattern path")).toHaveCount(1)
+  await expect(mapGrid.locator("pattern circle")).toHaveCount(1)
   await expect(statisticsGrid).toBeVisible()
-  await expect(statisticsGrid.locator("pattern path")).toHaveCount(1)
+  await expect(statisticsGrid.locator("pattern circle")).toHaveCount(1)
   expect(await statisticsGrid.locator("pattern").getAttribute("id")).not.toBe(
     await mapGrid.locator("pattern").getAttribute("id"),
   )
@@ -694,8 +715,11 @@ test("uses the shared operation choices in rules and statistics filters", async 
   const dependent = check.getByRole("combobox", { name: "Зависимое действие" })
   await required.fill("созд")
   await check.getByRole("option", { name: "Создан" }).click()
+  await expect(required).toHaveValue("Создан")
+  await dependent.click()
   await dependent.fill("опла")
   await check.getByRole("option", { name: "Оплачен" }).click()
+  await expect(dependent).toHaveValue("Оплачен")
   const request = page.waitForRequest((request) =>
     new URL(request.url()).pathname.endsWith("/precedence"),
   )
@@ -716,11 +740,19 @@ test("uses the shared operation choices in rules and statistics filters", async 
   await dialog.getByRole("option", { name: "Проверен" }).click()
   await dialog.getByRole("button", { name: "Очистить поле «Действие»" }).click()
   await expect(operation).toHaveValue("")
-  await repeat.getByRole("combobox", { name: "Действие" }).fill("опла")
+  const repeatedAction = repeat.getByRole("combobox", { name: "Действие" })
+  await repeatedAction.click()
+  await repeatedAction.fill("опла")
   await repeat.getByRole("option", { name: "Оплачен" }).click()
-  await repeat.getByLabel("Минимум появлений").fill("3")
+  await expect(repeatedAction).toHaveValue("Оплачен")
+  const minimum = repeat.getByLabel("Минимум появлений")
+  await minimum.click()
+  await minimum.fill("3")
+  await expect(minimum).toHaveValue("3")
   const attribute = dialog.getByRole("group", { name: "Атрибут экземпляра" })
-  await attribute.getByRole("combobox", { name: "Название" }).fill("отдел")
+  const attributeName = attribute.getByRole("combobox", { name: "Название" })
+  await attributeName.click()
+  await attributeName.fill("отдел")
   await attribute.getByRole("option", { name: "Отдел", exact: true }).click()
   await choose(attribute, "Значение", "Нет")
   await dialog.getByRole("button", { name: "Применить фильтры" }).click()
@@ -814,4 +846,108 @@ test("добавляет и восстанавливает три карточк
   await expect(
     page.getByRole("button", { name: "Добавить обзор процесса" }),
   ).toHaveCount(0)
+})
+
+test("Обзор сохраняет восемь карточек и раскладку при смене экрана", async ({
+  page,
+}) => {
+  const api = await setup(page, true, true)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.goto(`/logs/${logId}?view=statistics`)
+  await page.getByRole("button", { name: "Добавить обзор процесса" }).click()
+  await expect(page.locator(".pm-stat-card")).toHaveCount(8)
+  await expect(page.locator(".pm-stat-kpi")).toHaveCount(4)
+  await expect(page.locator(".pm-stat-ranking")).toHaveCount(2)
+  const plot = page.locator(".pm-stat-plot").first()
+  await plot.focus()
+  await plot.press("ArrowRight")
+  await expect(page.locator(".pm-stat-tooltip")).toBeVisible()
+  await plot.press("Escape")
+  await expect(page.locator(".pm-stat-tooltip")).toHaveCount(0)
+  await expect.poll(() => api.saved().widgets?.length).toBe(8)
+  const board = api.saved()
+  const layouts = board.widgets!.map((w) => w.layout)
+  for (const [index, a] of layouts.entries()) {
+    for (const b of layouts.slice(index + 1)) {
+      expect(
+        a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.y + a.height <= b.y ||
+          b.y + b.height <= a.y,
+      ).toBe(true)
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 740 })
+  await expect(page.locator(".pm-stat-list .pm-stat-card")).toHaveCount(8)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  )
+  for (const name of ["Холст", "Список", "Холст"]) {
+    await page.getByRole("button", { name, exact: true }).click()
+  }
+  await expect(page.locator(".pm-stat-view .react-flow__node")).toHaveCount(8)
+  await expect(
+    page.getByRole("button", { name: "Вписать всё" }),
+  ).toBeInViewport()
+  expect(api.saved()).toEqual(board)
+  await page.reload()
+  await expect(page.locator(".pm-stat-list .pm-stat-card")).toHaveCount(8)
+  expect(api.saved()).toEqual(board)
+})
+
+test("предпросмотр учитывает фильтры и не меняет сохранённую доску", async ({
+  page,
+}) => {
+  const api = await setup(page, true)
+  api.setSaved({ revision: 2, filters: { activity: "Создан" }, widgets: [] })
+  await page.goto(`/logs/${logId}?view=statistics`)
+  await addCard(page, "Линейная диаграмма")
+  const form = page.getByRole("dialog")
+  await form.getByRole("button", { name: "Предпросмотр" }).click()
+  await expect(form.locator(".pm-stat-preview .pm-stat-plot")).toBeVisible()
+  expect(api.queries[0].filters?.activity).toBe("Создан")
+  expect(api.saved().revision).toBe(2)
+  await form.getByLabel("Ширина интервала").fill("3")
+  await expect(form.locator(".pm-stat-preview")).toHaveCount(0)
+  await form.getByRole("button", { name: "Построить" }).click()
+  await expect.poll(() => api.saved().widgets?.length).toBe(1)
+  await page
+    .getByRole("button", { name: "Настроить: Линейная диаграмма" })
+    .click()
+  await form.getByRole("button", { name: "Дублировать" }).click()
+  await expect.poll(() => api.saved().widgets?.length).toBe(2)
+  await page
+    .getByRole("button", { name: "Настроить: Линейная диаграмма" })
+    .last()
+    .click()
+  await form.getByRole("button", { name: "Удалить карточку" }).click()
+  await expect.poll(() => api.saved().widgets?.length).toBe(1)
+  await page.reload()
+  await expect(page.getByRole("article")).toHaveCount(1)
+})
+
+test("выравнивание можно отменить без повторного расчёта", async ({ page }) => {
+  const api = await setup(page)
+  const initial = {
+    revision: 3,
+    viewport: { x: 25, y: 30, zoom: 0.8 },
+    widgets: [logId, "3ebdf0bf-68cc-4cd7-85ea-1b088de87e41"].map((id) => ({
+      id,
+      type: "case_starts" as const,
+      display: "line" as const,
+      layout: { x: 100, y: 100, width: 400, height: 300 },
+    })),
+  }
+  api.setSaved(initial)
+  await page.goto(`/logs/${logId}?view=statistics`)
+  await expect(page.locator(".pm-stat-plot")).toHaveCount(2)
+  await page.getByRole("button", { name: "Выровнять", exact: true }).click()
+  await expect.poll(() => api.saved().revision).toBe(4)
+  const [a, b] = api.saved().widgets!
+  expect(a.layout.x + a.layout.width).toBeLessThan(b.layout.x)
+  await page.getByRole("button", { name: "Отменить выравнивание" }).click()
+  await expect.poll(() => api.saved().widgets).toEqual(initial.widgets)
+  expect(api.saved().viewport).toEqual(initial.viewport)
+  expect(api.queries).toHaveLength(1)
 })

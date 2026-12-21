@@ -17,6 +17,7 @@ import {
 } from "@/client"
 import { ImportProgress } from "./ImportProgress"
 import { MiningHeader, Problem } from "./Shared"
+import { useImportMotion } from "./useImportMotion"
 
 const steps = [
   ["Файл", "Загрузите файл и настройте чтение"],
@@ -227,6 +228,7 @@ function PreviewTable({
 }
 
 export function ImportWizard() {
+  const panel = useImportMotion()
   const [step, setStep] = useState(0)
   const navigate = useNavigate()
   const [quickReview, setQuickReview] = useState(false)
@@ -438,9 +440,10 @@ export function ImportWizard() {
             ))}
           </ol>
           <section
+            ref={panel}
             className={`pm-card pm-import-card${step === 3 ? " pm-import-finish-card" : ""}`}
           >
-            <h1>{steps[step][0]}</h1>
+            <h1 key={step}>{steps[step][0]}</h1>
             <p className="pm-subtitle">
               {completedLogId
                 ? "Журнал сохранён. Можно переходить к карте процесса."

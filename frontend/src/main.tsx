@@ -1,3 +1,4 @@
+import "@fontsource-variable/manrope"
 import {
   MutationCache,
   QueryCache,
