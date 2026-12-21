@@ -138,6 +138,7 @@ type MapEdge = Edge<
     delay: number
     feedback: boolean
     highlighted: boolean
+    contextHighlighted: boolean
     lines: string[]
     breaches: number
   },
@@ -201,7 +202,15 @@ function ActivityNode({ data }: NodeProps<MapNode>) {
 
 function TransitionEdge({ id, data, style, markerEnd }: EdgeProps<MapEdge>) {
   if (!data) return null
-  const { geometry, feedback, lines, highlighted, pulse, breaches } = data
+  const {
+    geometry,
+    feedback,
+    lines,
+    highlighted,
+    contextHighlighted,
+    pulse,
+    breaches,
+  } = data
   const width = Math.max(
     ...lines.map((line) =>
       Array.from(line).reduce(
@@ -234,15 +243,22 @@ function TransitionEdge({ id, data, style, markerEnd }: EdgeProps<MapEdge>) {
         interactionWidth={30}
       />
       <path
-        key={pulse ?? String(highlighted)}
-        className={
-          pulse === undefined ? "pm-edge-flow" : "pm-edge-flow pm-edge-pulse"
-        }
+        key={String(contextHighlighted)}
+        className="pm-edge-flow"
         d={geometry.path}
         pathLength={100}
-        data-replay={pulse !== undefined || highlighted}
-        data-selected={pulse !== undefined}
+        data-replay={contextHighlighted}
       />
+      {pulse !== undefined && (
+        <path
+          key={pulse}
+          className="pm-edge-flow pm-edge-pulse"
+          d={geometry.path}
+          pathLength={100}
+          data-replay="true"
+          data-selected="true"
+        />
+      )}
       <g
         className="react-flow__edge-textwrapper"
         style={{
@@ -559,12 +575,12 @@ export function ProcessMap({
           JSON.stringify([labels.get(edge.source), labels.get(edge.target)]),
         ) ?? 0
       const feedback = stages.returns.has(id)
-      const highlighted =
-        selected ||
+      const contextHighlighted =
         pinned === edge.source ||
         pinned === edge.target ||
         (!!focusedRoute && !!route?.edges.has(id)) ||
         (focused !== undefined && !member.dimmed)
+      const highlighted = selected || contextHighlighted
       const color =
         breaches && !comparison.length
           ? palette.breach
@@ -592,6 +608,7 @@ export function ProcessMap({
             geometry: edgeGeometry(section, placed?.labels?.[0]),
             feedback,
             highlighted,
+            contextHighlighted,
             breaches,
             delay: stages.delay(edge.source),
             lines: [

@@ -250,6 +250,29 @@ test("keeps the previous graph and camera while filtering and shows the latest t
     await expect(page.locator(".pm-edge-pulse")).toHaveCSS("display", "none")
     expect(await transform()).toBe(camera)
 
+    await test.step("switching transitions cancels only the previous click animation", async () => {
+      await page.emulateMedia({ reducedMotion: "no-preference" })
+      const firstFlow = first.locator(".pm-edge-flow:not(.pm-edge-pulse)")
+      await firstFlow.evaluate((path) =>
+        path.setAttribute("data-test-flow", "original"),
+      )
+
+      await first.dispatchEvent("click")
+      await expect(first.locator(".pm-edge-pulse")).toHaveCSS(
+        "animation-name",
+        "pm-edge-travel",
+      )
+      await last.dispatchEvent("click")
+
+      await expect(first.locator(".pm-edge-pulse")).toHaveCount(0)
+      await expect(firstFlow).toHaveAttribute("data-test-flow", "original")
+      await expect(last.locator(".pm-edge-pulse")).toHaveCSS(
+        "animation-name",
+        "pm-edge-travel",
+      )
+      await page.emulateMedia({ reducedMotion: "reduce" })
+    })
+
     const filters = page.getByRole("button", { name: "Фильтры", exact: true })
     await filters.click()
     const filterDialog = page.getByRole("banner").getByRole("dialog", {
