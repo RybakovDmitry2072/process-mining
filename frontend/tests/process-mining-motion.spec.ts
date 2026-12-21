@@ -273,6 +273,38 @@ test("keeps the previous graph and camera while filtering and shows the latest t
       await page.emulateMedia({ reducedMotion: "reduce" })
     })
 
+    await test.step("switching nodes only animates edges of the newly pinned node", async () => {
+      await page.emulateMedia({ reducedMotion: "no-preference" })
+      const registration = page.getByRole("button", { name: /^Регистрация/ })
+      const decision = page.getByRole("button", { name: /^Решение/ })
+      const firstFlow = first.locator(
+        ".pm-edge-flow:not(.pm-edge-pulse, .pm-edge-node-pulse)",
+      )
+      await firstFlow.evaluate((path) =>
+        path.setAttribute("data-test-flow", "original"),
+      )
+
+      await registration.dispatchEvent("click")
+      await expect(firstFlow).toHaveAttribute("data-test-flow", "original")
+      await expect(first.locator(".pm-edge-node-pulse")).toHaveCSS(
+        "animation-name",
+        "pm-edge-travel",
+      )
+      await expect(last.locator(".pm-edge-node-pulse")).toHaveCount(0)
+
+      await decision.dispatchEvent("click")
+      await expect(first.locator(".pm-edge-node-pulse")).toHaveCount(0)
+      await expect(firstFlow).toHaveAttribute("data-test-flow", "original")
+      await expect(last.locator(".pm-edge-node-pulse")).toHaveCSS(
+        "animation-name",
+        "pm-edge-travel",
+      )
+
+      await decision.dispatchEvent("click")
+      await expect(page.locator(".pm-edge-node-pulse")).toHaveCount(0)
+      await page.emulateMedia({ reducedMotion: "reduce" })
+    })
+
     const filters = page.getByRole("button", { name: "Фильтры", exact: true })
     await filters.click()
     const filterDialog = page.getByRole("banner").getByRole("dialog", {

@@ -139,6 +139,7 @@ type MapEdge = Edge<
     feedback: boolean
     highlighted: boolean
     contextHighlighted: boolean
+    pinnedNode?: string
     lines: string[]
     breaches: number
   },
@@ -208,6 +209,7 @@ function TransitionEdge({ id, data, style, markerEnd }: EdgeProps<MapEdge>) {
     lines,
     highlighted,
     contextHighlighted,
+    pinnedNode,
     pulse,
     breaches,
   } = data
@@ -249,6 +251,15 @@ function TransitionEdge({ id, data, style, markerEnd }: EdgeProps<MapEdge>) {
         pathLength={100}
         data-replay={contextHighlighted}
       />
+      {pinnedNode !== undefined && (
+        <path
+          key={`node-${pinnedNode}`}
+          className="pm-edge-flow pm-edge-node-pulse"
+          d={geometry.path}
+          pathLength={100}
+          data-replay="true"
+        />
+      )}
       {pulse !== undefined && (
         <path
           key={pulse}
@@ -575,12 +586,13 @@ export function ProcessMap({
           JSON.stringify([labels.get(edge.source), labels.get(edge.target)]),
         ) ?? 0
       const feedback = stages.returns.has(id)
+      const pinnedNode =
+        pinned === edge.source || pinned === edge.target ? pinned : undefined
       const contextHighlighted =
-        pinned === edge.source ||
-        pinned === edge.target ||
         (!!focusedRoute && !!route?.edges.has(id)) ||
         (focused !== undefined && !member.dimmed)
-      const highlighted = selected || contextHighlighted
+      const highlighted =
+        selected || pinnedNode !== undefined || contextHighlighted
       const color =
         breaches && !comparison.length
           ? palette.breach
@@ -609,6 +621,7 @@ export function ProcessMap({
             feedback,
             highlighted,
             contextHighlighted,
+            pinnedNode,
             breaches,
             delay: stages.delay(edge.source),
             lines: [
